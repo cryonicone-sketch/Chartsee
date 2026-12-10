@@ -17,8 +17,8 @@ android {
         applicationId = "app.tradsee"
         minSdk = 24
         targetSdk = 34
-        versionCode = 58
-        versionName = "1.58"
+        versionCode = 59
+        versionName = "1.59"
     }
 
     signingConfigs {

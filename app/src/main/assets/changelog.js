@@ -8,6 +8,12 @@
   'use strict';
   root.ChartseeChangelog = [
     {
+      v: '1.59', date: '10.12.2026', items: [
+        ['neu', 'Elliott: Welle (iv) kann jetzt als erweiterte Korrektur (W)-(X)-(Y) gezählt werden, deren (X) über das Ende von (iii) hinausläuft. Ist der Anstieg zu (X) kein gültiger Fünfwellen-Impuls, wird diese Lesart zur Primärzählung mit Zielzone für Welle (v); die bisherige Zählung bleibt als Alternative.',
+          'Elliott: wave (iv) can now be counted as an expanded correction (W)-(X)-(Y) whose (X) exceeds the end of (iii). If the rise into (X) is not a valid five-wave impulse, this reading becomes the primary count with a target zone for wave (v); the previous count remains as the alternative.']
+      ]
+    },
+    {
       v: '1.58', date: '10.12.2026', items: [
         ['neu', 'Märkte: Sortierung nach Umsatz, „% ▲ Gewinner“ oder „% ▼ Verlierer“ über alle Binance-Märkte. Bei %-Sortierung zählen auch die Watchlist-Märkte mit, jede Zeile zeigt ihren Rang. Märkte ohne Umsatz stehen am Ende. Die Wahl bleibt gespeichert.',
           'Markets: sort by volume, "% ▲ Gainers" or "% ▼ Losers" across all Binance markets. When sorting by %, watchlist markets are included and each row shows its rank. Markets without volume are listed last. The choice is remembered.'],
