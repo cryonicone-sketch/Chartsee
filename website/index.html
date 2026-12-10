@@ -337,6 +337,9 @@
             var apk = (latest.assets || []).filter(function (a) { return /\.apk$/i.test(a.name); })[0];
             if (apk) {
               var v = String(latest.tag_name || "").replace(/^v/i, "");
+              // Tags wie "V158" als "1.58" anzeigen
+              var m = /^(\d)(\d{2})$/.exec(v);
+              if (m) v = m[1] + "." + m[2];
               if (v) setInfo("version", v);
               setInfo("file", apk.name);
               setInfo("size-en", fmtSize(apk.size, "en"));
