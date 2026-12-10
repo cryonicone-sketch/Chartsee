@@ -1,9 +1,15 @@
-# Download-Seite (chartsee.netlify.app)
+# Download-Seite
 
-`index.html` ist die Download-Seite von https://chartsee.netlify.app, übernommen von der live geschalteten Version (1.58).
+`index.html` ist die Download-Seite von Chartsee (übernommen von chartsee.netlify.app) und wird über GitHub Pages veröffentlicht:
 
-Auf Netlify laufen zusätzlich:
-- `/download` → Weiterleitung auf `/chartsee-1.58.apk` (mit Download-Zähler)
-- `/api/stats` → liefert die Download-Zahl als JSON (`{"count": …}`)
+- Seite: https://cryonicone-sketch.github.io/Tradsee/
+- Direkter Download (immer die neueste Version): https://github.com/cryonicone-sketch/Tradsee/releases/latest/download/chartsee.apk
 
-Diese Netlify-Funktionen sind hier nicht enthalten. Bei einer neuen Version Versionsnummer, Größe, Dateiname und SHA-256 in `index.html` anpassen.
+Die Seite holt Version, Dateigröße, SHA-256 und den Download-Zähler beim Aufruf live aus den GitHub-Releases. Gezählt werden alle `.apk`-Dateien aller Releases.
+Falls die GitHub-API nicht erreichbar ist, zeigt die Seite die fest eingetragenen Werte (1.58).
+
+## Neue Version veröffentlichen
+
+1. Auf GitHub unter **Releases → Draft a new release** ein Tag wie `v1.59` anlegen.
+2. Die signierte APK unter dem Namen **`chartsee.apk`** hochladen (immer derselbe Name, damit der Download-Link gleich bleibt).
+3. **Publish release** – die Seite wird automatisch neu veröffentlicht und zeigt die neue Version.

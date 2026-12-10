@@ -6,6 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="theme-color" content="#0b0f17" />
   <title>Chartsee – Android APK</title>
+  <link rel="icon" href="favicon.ico" />
   <meta name="description" content="Chartsee – independent crypto chart app for Android with indicators, drawing tools, Elliott wave and chart pattern detection." />
   <style>
     :root {
@@ -156,6 +157,8 @@
 
     [data-lang] { display: none; }
     html[lang="en"] [data-lang="en"], html[lang="de"] [data-lang="de"] { display: revert; }
+    ul.features[data-lang] { display: none; }
+    html[lang="en"] ul.features[data-lang="en"], html[lang="de"] ul.features[data-lang="de"] { display: flex; }
   </style>
 </head>
 <body>
@@ -195,7 +198,7 @@
       <li>Live-Kurse</li><li>Indikatoren</li><li>Zeichenwerkzeuge</li><li>Elliott-Wellen</li><li>Chartmuster</li>
     </ul>
 
-    <a class="btn" href="/download">
+    <a class="btn" id="dl" href="https://github.com/cryonicone-sketch/Tradsee/releases/latest/download/chartsee.apk">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>
       <span data-lang="en">Download APK</span>
       <span data-lang="de">APK herunterladen</span>
@@ -221,7 +224,7 @@
 
     <section class="info">
       <h2><span data-lang="en">File</span><span data-lang="de">Datei</span></h2>
-      <p><code data-info="file">chartsee-1.58.apk</code></p>
+      <p><code data-info="file">chartsee.apk</code></p>
       <p class="hint" data-lang="en">SHA-256 checksum – compare it with the downloaded file:</p>
       <p class="hint" data-lang="de">SHA-256-Prüfsumme – zum Abgleich mit der heruntergeladenen Datei:</p>
       <div class="hash">
@@ -241,14 +244,14 @@
         No account, no tracking, no usage data sent to the developer. The app only loads public market data
         directly from Binance (fallback: Bybit or OKX); these exchanges see your IP address as with any web request.
         Drawings, watchlist and settings stay on your device. The optional “Open in Claude/ChatGPT” buttons hand your
-        analysis prompt to that service only when you tap them. This page only counts downloads as a single total number.
+        analysis prompt to that service only when you tap them. The download counter shows the total number from GitHub, where the APK is hosted.
       </p>
       <p data-lang="de">
         Kein Konto, kein Tracking, keine Nutzungsdaten an den Entwickler. Die App lädt nur öffentliche Börsendaten
         direkt von Binance (ersatzweise Bybit oder OKX); diese sehen dabei wie bei jedem Webaufruf deine IP-Adresse.
         Zeichnungen, Watchlist und Einstellungen bleiben auf deinem Gerät. Die optionalen Knöpfe „In Claude/ChatGPT öffnen“
-        geben den Analyse-Prompt nur dann an den jeweiligen Dienst weiter, wenn du sie antippst. Diese Seite zählt
-        Downloads nur als eine Gesamtzahl.
+        geben den Analyse-Prompt nur dann an den jeweiligen Dienst weiter, wenn du sie antippst. Der Download-Zähler
+        zeigt die Gesamtzahl von GitHub, wo die APK liegt.
       </p>
 
       <h2><span data-lang="en">Permissions</span><span data-lang="de">Berechtigungen</span></h2>
@@ -297,21 +300,52 @@
         }).catch(function () {});
       });
 
-      // Zähler erst zeigen, wenn es echte Zahlen gibt.
-      fetch("/api/stats")
+      // Version, Größe, Prüfsumme und Download-Zähler live von GitHub-Releases.
+      var REPO = "cryonicone-sketch/Tradsee";
+      function fmtSize(b, l) {
+        return Math.round(b / 1024).toLocaleString(l) + " KB";
+      }
+      function setInfo(k, v) {
+        document.querySelectorAll('[data-info="' + k + '"]').forEach(function (e) { e.textContent = v; });
+      }
+      function showCount(n) {
+        var el = document.getElementById("count");
+        document.getElementById("count-row").hidden = false;
+        var start = performance.now();
+        function tick(t) {
+          var p = Math.min(1, (t - start) / 700);
+          el.textContent = Math.round(n * (1 - Math.pow(1 - p, 3))).toLocaleString(root.lang);
+          if (p < 1) requestAnimationFrame(tick);
+        }
+        requestAnimationFrame(tick);
+      }
+      fetch("https://api.github.com/repos/" + REPO + "/releases?per_page=100", {
+        headers: { Accept: "application/vnd.github+json" }
+      })
         .then(function (r) { return r.ok ? r.json() : null; })
-        .then(function (d) {
-          var n = d ? Number(d.count) : 0;
-          if (!(n > 0)) return;
-          var el = document.getElementById("count");
-          document.getElementById("count-row").hidden = false;
-          var start = performance.now();
-          function tick(t) {
-            var p = Math.min(1, (t - start) / 700);
-            el.textContent = Math.round(n * (1 - Math.pow(1 - p, 3))).toLocaleString(root.lang);
-            if (p < 1) requestAnimationFrame(tick);
+        .then(function (releases) {
+          if (!Array.isArray(releases)) return;
+          var total = 0, latest = null;
+          releases.forEach(function (rel) {
+            if (rel.draft) return;
+            (rel.assets || []).forEach(function (a) {
+              if (/\.apk$/i.test(a.name)) total += a.download_count || 0;
+            });
+            if (!latest && !rel.prerelease) latest = rel;
+          });
+          if (latest) {
+            var apk = (latest.assets || []).filter(function (a) { return /\.apk$/i.test(a.name); })[0];
+            if (apk) {
+              var v = String(latest.tag_name || "").replace(/^v/i, "");
+              if (v) setInfo("version", v);
+              setInfo("file", apk.name);
+              setInfo("size-en", fmtSize(apk.size, "en"));
+              setInfo("size-de", fmtSize(apk.size, "de"));
+              if (apk.digest && apk.digest.indexOf("sha256:") === 0) setInfo("sha256", apk.digest.slice(7));
+              document.getElementById("dl").href = apk.browser_download_url;
+            }
           }
-          requestAnimationFrame(tick);
+          if (total > 0) showCount(total);
         })
         .catch(function () {});
     })();
