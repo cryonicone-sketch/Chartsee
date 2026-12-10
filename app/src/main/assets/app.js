@@ -1076,7 +1076,7 @@
     r.ctx = cp.dn; r.ctxUp = cp.up;
     // Verschachtelte Gesamtzählung (waves5.js): erst jetzt, damit die 1W-Zählung als oberste Ebene einfließt
     if (WV.harmonize && !r._harm && r._bars) WV.harmonize(r, r._bars);
-    // Erweiterte Welle 4 (ab 1.58): laufende (iv) als W-X-Y mit X über (iii) prüfen
+    // Erweiterte Welle 4 (ab 1.59): laufende (iv) als W-X-Y mit X über (iii) prüfen
     if (WV.ext4 && !r._ext4 && r._bars) WV.ext4(r, r._bars);
     // Führende 1W-Zählung (ab 1.42): Abwärts- und Aufwärtszählung widersprechen sich (beide nennen ihre laufende Welle [v],
     // in entgegengesetzter Richtung). Im Chart wird nur eine gezeigt, die andere bleibt im Elliott-Fenster und im Text.
@@ -1824,7 +1824,7 @@
   setPatBtn();
 
   /* Info */
-  const APP_VERSION = '1.58';   // mit versionName in app/build.gradle.kts synchron halten
+  const APP_VERSION = '1.59';   // mit versionName in app/build.gradle.kts synchron halten
 
   /* ---------- Sicherung als Datei (ab 1.36) ----------
      Alles, was die App unter „tradsee.*“ im lokalen Speicher hält: Favoriten, Zeichnungen je Markt (Trendlinien, Linien,

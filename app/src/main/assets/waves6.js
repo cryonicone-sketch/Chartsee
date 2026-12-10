@@ -1,4 +1,4 @@
-/* Chartsee – Elliott-Engine v2, Teil 6: Erweiterte Welle 4 (ab Version 1.58)
+/* Chartsee – Elliott-Engine v2, Teil 6: Erweiterte Welle 4 (ab Version 1.59)
    Problem vorher: Die Engine zählt nur aufeinanderfolgende Zickzack-Wendepunkte. Ein höheres Hoch nach dem Ende von (iii)
    war deshalb zwingend das Ende von (v). Die Lesart „(iv) ist eine komplexe Korrektur W-X-Y, deren X über das Ende von (iii)
    hinausläuft“ (erweiterte/irreguläre Korrektur) konnte nicht entstehen, z. B. INJ 4h im Okt./Nov. 2026.
