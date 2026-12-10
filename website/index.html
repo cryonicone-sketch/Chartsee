@@ -311,6 +311,7 @@
       function showCount(n) {
         var el = document.getElementById("count");
         document.getElementById("count-row").hidden = false;
+        if (!(n > 0)) { el.textContent = "0"; return; }
         var start = performance.now();
         function tick(t) {
           var p = Math.min(1, (t - start) / 700);
@@ -337,6 +338,9 @@
             var apk = (latest.assets || []).filter(function (a) { return /\.apk$/i.test(a.name); })[0];
             if (apk) {
               var v = String(latest.tag_name || "").replace(/^v/i, "");
+              // Tags wie "V158" als "1.58" anzeigen
+              var m = /^(\d)(\d{2})$/.exec(v);
+              if (m) v = m[1] + "." + m[2];
               if (v) setInfo("version", v);
               setInfo("file", apk.name);
               setInfo("size-en", fmtSize(apk.size, "en"));
@@ -345,7 +349,7 @@
               document.getElementById("dl").href = apk.browser_download_url;
             }
           }
-          if (total > 0) showCount(total);
+          if (latest) showCount(total);
         })
         .catch(function () {});
     })();
