@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#0b0f17" />
+  <title>Chartsee – Android APK</title>
+  <link rel="icon" href="favicon.ico" />
+  <meta name="description" content="Chartsee – independent crypto chart app for Android with indicators, drawing tools, Elliott wave and chart pattern detection." />
+  <style>
+    :root {
+      --bg: #0b0f17;
+      --card: rgba(20, 27, 44, 0.72);
+      --line: rgba(255, 255, 255, 0.08);
+      --text: #e8ecf4;
+      --muted: #8a94a8;
+      --green: #2ee6a6;
+      --red: #ff5d73;
+      --violet: #8b7cff;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: grid;
+      place-items: center;
+      padding: 2rem 1.25rem;
+      overflow-x: hidden;
+    }
+    body::before, body::after {
+      content: "";
+      position: fixed;
+      width: 42rem; height: 42rem;
+      border-radius: 50%;
+      filter: blur(120px);
+      opacity: 0.22;
+      z-index: -1;
+      pointer-events: none;
+    }
+    body::before { background: var(--violet); top: -18rem; left: -14rem; }
+    body::after { background: var(--green); bottom: -20rem; right: -16rem; opacity: 0.16; }
+
+    .lang {
+      position: fixed; top: 1rem; right: 1rem; z-index: 10;
+      display: flex; gap: 4px;
+      background: rgba(20, 27, 44, 0.92);
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      border-radius: 999px;
+      padding: 4px;
+      backdrop-filter: blur(12px);
+      box-shadow: 0 8px 24px -8px rgba(0,0,0,0.6);
+    }
+    .lang button {
+      border: 0; background: transparent; color: #c5cbd8;
+      font: inherit; font-size: 0.9rem; font-weight: 700; letter-spacing: 0.03em;
+      padding: 0.5rem 1rem; border-radius: 999px; cursor: pointer;
+      transition: background .15s ease, color .15s ease;
+    }
+    .lang button:hover { color: #fff; background: rgba(255,255,255,0.08); }
+    .lang button[aria-pressed="true"] { background: var(--green); color: #04140e; }
+    .lang button:focus-visible { outline: 2px solid var(--violet); outline-offset: 2px; }
+
+    main {
+      width: 100%; max-width: 28rem;
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 24px;
+      padding: 2.5rem 2rem 2rem;
+      text-align: center;
+      backdrop-filter: blur(16px);
+      box-shadow: 0 30px 80px -30px rgba(0,0,0,0.7);
+    }
+    .logo {
+      width: 72px; height: 72px; margin: 0 auto 1.25rem;
+      border-radius: 20px;
+      box-shadow: 0 10px 30px -8px rgba(139,124,255,0.5);
+    }
+    h1 { margin: 0; font-size: 2rem; letter-spacing: -0.03em; }
+    .tag {
+      display: inline-block; margin-top: 0.5rem;
+      font-size: 0.75rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase;
+      color: var(--green);
+    }
+    p.lead { color: var(--muted); line-height: 1.6; margin: 1.25rem 0 1.5rem; font-size: 0.97rem; }
+
+    ul.features {
+      list-style: none; padding: 0; margin: 0 0 2rem;
+      display: flex; flex-wrap: wrap; justify-content: center; gap: 0.5rem;
+    }
+    ul.features li {
+      font-size: 0.8rem; color: var(--text);
+      border: 1px solid var(--line);
+      background: rgba(255,255,255,0.03);
+      padding: 0.35rem 0.75rem; border-radius: 999px;
+    }
+
+    a.btn {
+      display: flex; align-items: center; justify-content: center; gap: 0.6rem;
+      width: 100%;
+      background: linear-gradient(135deg, var(--green), #1fbf86);
+      color: #04140e;
+      padding: 1rem 1.5rem;
+      border-radius: 14px;
+      text-decoration: none;
+      font-size: 1.05rem; font-weight: 700;
+      box-shadow: 0 12px 30px -10px rgba(46,230,166,0.6);
+      transition: transform .15s ease, box-shadow .15s ease;
+    }
+    a.btn:hover { transform: translateY(-2px); box-shadow: 0 16px 36px -10px rgba(46,230,166,0.75); }
+    a.btn:active { transform: translateY(0); }
+
+    .meta {
+      display: flex; justify-content: center; flex-wrap: wrap; gap: 0.5rem;
+      margin-top: 0.9rem; font-size: 0.85rem; color: var(--muted);
+    }
+    .meta span.chip {
+      border: 1px solid var(--line); background: rgba(255,255,255,0.04);
+      padding: 0.3rem 0.7rem; border-radius: 8px;
+    }
+    .meta strong { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+    .meta [hidden] { display: none; }
+
+    .count[hidden] { display: none; }
+    .count { margin-top: 1.25rem; font-size: 0.9rem; color: var(--muted); }
+    .count strong { color: var(--text); font-variant-numeric: tabular-nums; font-size: 1.05rem; }
+    .note { margin-top: 1.5rem; font-size: 0.75rem; color: #5e677a; line-height: 1.5; }
+
+    section.info {
+      margin-top: 1.75rem; text-align: left;
+      border-top: 1px solid var(--line); padding-top: 1.25rem;
+    }
+    section.info h2 {
+      margin: 1.25rem 0 0.5rem; font-size: 0.75rem; font-weight: 700;
+      letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted);
+    }
+    section.info h2:first-child { margin-top: 0; }
+    section.info p, section.info li { font-size: 0.85rem; line-height: 1.55; color: var(--text); margin: 0.25rem 0; }
+    section.info ul { margin: 0; padding-left: 1.1rem; }
+    section.info a { color: var(--green); }
+    section.info code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.78rem; color: var(--muted); }
+    .hash {
+      display: flex; gap: 0.5rem; align-items: flex-start;
+      background: rgba(255,255,255,0.04); border: 1px solid var(--line);
+      border-radius: 10px; padding: 0.6rem 0.7rem;
+    }
+    .hash code { flex: 1; word-break: break-all; color: var(--text); }
+    .hash button {
+      flex: none; border: 1px solid var(--line); background: transparent; color: var(--muted);
+      font: inherit; font-size: 0.75rem; padding: 0.25rem 0.55rem; border-radius: 6px; cursor: pointer;
+    }
+    .hash button:hover { color: var(--text); }
+    .hint { color: var(--muted) !important; font-size: 0.78rem !important; }
+
+    [data-lang] { display: none; }
+    html[lang="en"] [data-lang="en"], html[lang="de"] [data-lang="de"] { display: revert; }
+    ul.features[data-lang] { display: none; }
+    html[lang="en"] ul.features[data-lang="en"], html[lang="de"] ul.features[data-lang="de"] { display: flex; }
+  </style>
+</head>
+<body>
+  <div class="lang" role="group" aria-label="Language">
+    <button type="button" data-set="en">EN</button>
+    <button type="button" data-set="de">DE</button>
+  </div>
+
+  <main>
+    <svg class="logo" viewBox="0 0 32 32" aria-hidden="true">
+      <rect width="32" height="32" rx="9" fill="#141b2c"/>
+      <path d="M9 8v16M16 6v16M23 4v16" stroke-width="1.6" stroke-linecap="round" stroke="#7b8598"/>
+      <rect x="6.5" y="13" width="5" height="7" rx="1" fill="#2ee6a6"/>
+      <rect x="13.5" y="10" width="5" height="7" rx="1" fill="#ff5d73"/>
+      <rect x="20.5" y="7" width="5" height="8" rx="1" fill="#8b7cff"/>
+    </svg>
+
+    <h1>Chartsee</h1>
+    <span class="tag" data-lang="en">Crypto charts for Android</span>
+    <span class="tag" data-lang="de">Krypto-Charts für Android</span>
+
+    <p class="lead" data-lang="en">
+      An independent chart app with its own charting engine. Live prices from public exchange data,
+      no account and no API key needed. Includes indicators, drawing tools and automatic
+      Elliott wave and chart pattern detection.
+    </p>
+    <p class="lead" data-lang="de">
+      Eine unabhängige Chart-App mit eigener Chart-Engine. Live-Kurse aus öffentlichen Börsendaten,
+      ohne Konto und ohne API-Key. Mit Indikatoren, Zeichenwerkzeugen sowie automatischer
+      Elliott-Wellen- und Chartmuster-Erkennung.
+    </p>
+
+    <ul class="features" data-lang="en">
+      <li>Live prices</li><li>Indicators</li><li>Drawing tools</li><li>Elliott waves</li><li>Chart patterns</li>
+    </ul>
+    <ul class="features" data-lang="de">
+      <li>Live-Kurse</li><li>Indikatoren</li><li>Zeichenwerkzeuge</li><li>Elliott-Wellen</li><li>Chartmuster</li>
+    </ul>
+
+    <a class="btn" id="dl" href="https://github.com/cryonicone-sketch/Chartsee/releases/latest/download/chartsee.apk">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>
+      <span data-lang="en">Download APK</span>
+      <span data-lang="de">APK herunterladen</span>
+    </a>
+
+    <div class="meta">
+      <span class="chip">
+        <span data-lang="en">Version</span><span data-lang="de">Version</span>
+        <strong data-info="version">1.58</strong>
+      </span>
+      <span class="chip">
+        <span data-lang="en">Size</span><span data-lang="de">Größe</span>
+        <strong data-lang="en" data-info="size-en">206 KB</strong><strong data-lang="de" data-info="size-de">206 KB</strong>
+      </span>
+      <span class="chip"><span data-lang="en">Android 7.0+</span><span data-lang="de">Android 7.0+</span></span>
+    </div>
+
+    <p class="count" id="count-row" hidden>
+      <strong id="count"></strong>
+      <span data-lang="en">downloads</span>
+      <span data-lang="de">Downloads</span>
+    </p>
+
+    <section class="info">
+      <h2><span data-lang="en">File</span><span data-lang="de">Datei</span></h2>
+      <p><code data-info="file">chartsee.apk</code></p>
+      <p class="hint" data-lang="en">SHA-256 checksum – compare it with the downloaded file:</p>
+      <p class="hint" data-lang="de">SHA-256-Prüfsumme – zum Abgleich mit der heruntergeladenen Datei:</p>
+      <div class="hash">
+        <code id="sha" data-info="sha256">b037393b89b7884d19750180492af33d0f04243b8b984e0da70098d0e4150ca6</code>
+        <button type="button" id="copy-sha"><span data-lang="en">Copy</span><span data-lang="de">Kopieren</span></button>
+      </div>
+
+      <h2><span data-lang="en">Developer</span><span data-lang="de">Entwickler</span></h2>
+      <p>Peter Walter</p>
+      <p>
+        <span data-lang="en">Contact:</span><span data-lang="de">Kontakt:</span>
+        <a href="https://chat.whatsapp.com/DySBCjfeiYZCTpc17YVRkj" rel="noopener">WhatsApp Chartsee Community</a>
+      </p>
+
+      <h2><span data-lang="en">Privacy</span><span data-lang="de">Datenschutz</span></h2>
+      <p data-lang="en">
+        No account, no tracking, no usage data sent to the developer. The app only loads public market data
+        directly from Binance (fallback: Bybit or OKX); these exchanges see your IP address as with any web request.
+        Drawings, watchlist and settings stay on your device. The optional “Open in Claude/ChatGPT” buttons hand your
+        analysis prompt to that service only when you tap them. The download counter shows the total number from GitHub, where the APK is hosted.
+      </p>
+      <p data-lang="de">
+        Kein Konto, kein Tracking, keine Nutzungsdaten an den Entwickler. Die App lädt nur öffentliche Börsendaten
+        direkt von Binance (ersatzweise Bybit oder OKX); diese sehen dabei wie bei jedem Webaufruf deine IP-Adresse.
+        Zeichnungen, Watchlist und Einstellungen bleiben auf deinem Gerät. Die optionalen Knöpfe „In Claude/ChatGPT öffnen“
+        geben den Analyse-Prompt nur dann an den jeweiligen Dienst weiter, wenn du sie antippst. Der Download-Zähler
+        zeigt die Gesamtzahl von GitHub, wo die APK liegt.
+      </p>
+
+      <h2><span data-lang="en">Permissions</span><span data-lang="de">Berechtigungen</span></h2>
+      <ul data-lang="en">
+        <li><strong>Internet</strong> – load price data from the exchanges</li>
+        <li><strong>Vibration</strong> – short haptic feedback for the crosshair</li>
+      </ul>
+      <ul data-lang="de">
+        <li><strong>Internet</strong> – Kursdaten von den Börsen laden</li>
+        <li><strong>Vibration</strong> – kurzes Haptik-Feedback beim Fadenkreuz</li>
+      </ul>
+      <p class="hint" data-lang="en">No access to contacts, location, camera, microphone or storage.</p>
+      <p class="hint" data-lang="de">Kein Zugriff auf Kontakte, Standort, Kamera, Mikrofon oder Speicher.</p>
+    </section>
+
+    <p class="note" data-lang="en">Updating from 1.56 or older: if Android says “App not installed”, back up your data in the app, uninstall the old version once, then install the new version. From 1.57 on, updates install normally.</p>
+    <p class="note" data-lang="de">Update von 1.56 oder älter: Meldet Android „App nicht installiert“, in der App eine Datensicherung anlegen, die alte Version einmalig deinstallieren und die neue Version installieren. Ab 1.57 lassen sich Updates normal einspielen.</p>
+    <p class="note" data-lang="en">Android only. Allow installs from unknown sources to install the APK. Not financial advice.</p>
+    <p class="note" data-lang="de">Nur für Android. Zum Installieren „Unbekannte Quellen“ erlauben. Keine Anlageberatung.</p>
+  </main>
+
+  <script>
+    (function () {
+      var root = document.documentElement;
+      var saved = null;
+      try { saved = localStorage.getItem("lang"); } catch (e) {}
+      var lang = saved || ((navigator.language || "en").toLowerCase().indexOf("de") === 0 ? "de" : "en");
+      function setLang(l) {
+        root.lang = l;
+        document.querySelectorAll(".lang button").forEach(function (b) {
+          b.setAttribute("aria-pressed", b.dataset.set === l ? "true" : "false");
+        });
+        try { localStorage.setItem("lang", l); } catch (e) {}
+      }
+      document.querySelectorAll(".lang button").forEach(function (b) {
+        b.addEventListener("click", function () { setLang(b.dataset.set); });
+      });
+      setLang(lang);
+
+      document.getElementById("copy-sha").addEventListener("click", function () {
+        var btn = this, text = document.getElementById("sha").textContent;
+        if (!navigator.clipboard) return;
+        navigator.clipboard.writeText(text).then(function () {
+          btn.style.color = "var(--green)";
+          setTimeout(function () { btn.style.color = ""; }, 1200);
+        }).catch(function () {});
+      });
+
+      // Version, Größe, Prüfsumme und Download-Zähler live von GitHub-Releases.
+      var REPO = "cryonicone-sketch/Chartsee";
+      function fmtSize(b, l) {
+        return Math.round(b / 1024).toLocaleString(l) + " KB";
+      }
+      function setInfo(k, v) {
+        document.querySelectorAll('[data-info="' + k + '"]').forEach(function (e) { e.textContent = v; });
+      }
+      function showCount(n) {
+        var el = document.getElementById("count");
+        document.getElementById("count-row").hidden = false;
+        var start = performance.now();
+        function tick(t) {
+          var p = Math.min(1, (t - start) / 700);
+          el.textContent = Math.round(n * (1 - Math.pow(1 - p, 3))).toLocaleString(root.lang);
+          if (p < 1) requestAnimationFrame(tick);
+        }
+        requestAnimationFrame(tick);
+      }
+      fetch("https://api.github.com/repos/" + REPO + "/releases?per_page=100", {
+        headers: { Accept: "application/vnd.github+json" }
+      })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (releases) {
+          if (!Array.isArray(releases)) return;
+          var total = 0, latest = null;
+          releases.forEach(function (rel) {
+            if (rel.draft) return;
+            (rel.assets || []).forEach(function (a) {
+              if (/\.apk$/i.test(a.name)) total += a.download_count || 0;
+            });
+            if (!latest && !rel.prerelease) latest = rel;
+          });
+          if (latest) {
+            var apk = (latest.assets || []).filter(function (a) { return /\.apk$/i.test(a.name); })[0];
+            if (apk) {
+              var v = String(latest.tag_name || "").replace(/^v/i, "");
+              if (v) setInfo("version", v);
+              setInfo("file", apk.name);
+              setInfo("size-en", fmtSize(apk.size, "en"));
+              setInfo("size-de", fmtSize(apk.size, "de"));
+              if (apk.digest && apk.digest.indexOf("sha256:") === 0) setInfo("sha256", apk.digest.slice(7));
+              document.getElementById("dl").href = apk.browser_download_url;
+            }
+          }
+          if (total > 0) showCount(total);
+        })
+        .catch(function () {});
+    })();
+  </script>
+</body>
+</html>
