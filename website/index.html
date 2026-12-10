@@ -311,6 +311,7 @@
       function showCount(n) {
         var el = document.getElementById("count");
         document.getElementById("count-row").hidden = false;
+        if (!(n > 0)) { el.textContent = "0"; return; }
         var start = performance.now();
         function tick(t) {
           var p = Math.min(1, (t - start) / 700);
@@ -348,7 +349,7 @@
               document.getElementById("dl").href = apk.browser_download_url;
             }
           }
-          if (total > 0) showCount(total);
+          if (latest) showCount(total);
         })
         .catch(function () {});
     })();
