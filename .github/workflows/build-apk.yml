@@ -37,7 +37,7 @@ jobs:
           CHARTSEE_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           CHARTSEE_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/chartsee.jks"
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > "$RUNNER_TEMP/chartsee.jks"
           export CHARTSEE_KEYSTORE="$RUNNER_TEMP/chartsee.jks"
           ./gradlew assembleRelease --no-daemon
 
