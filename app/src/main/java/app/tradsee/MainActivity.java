@@ -408,6 +408,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         io.shutdown();
+        net.shutdownNow();
         if (web != null) {
             web.destroy();
             web = null;
