@@ -25,6 +25,10 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .brand { display: flex; }
 .sym { display: flex; align-items: center; gap: 6px; font-weight: 700; font-size: 17px; padding: 6px 10px; border-radius: 10px; background: var(--panel); }
 .sym i { font-style: normal; font-weight: 500; color: var(--muted); font-size: 13px; }
+/* Börse unter dem Markt in der Kopfzeile (ab 1.60) */
+#sym-name { display: inline-flex; flex-wrap: wrap; align-items: baseline; max-width: 42vw; line-height: 1.05; }
+#sym-name .xsrc { flex-basis: 100%; font-size: 9px; font-weight: 600; letter-spacing: .02em; color: var(--muted); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+h3 .xsrc { font-size: 11px; font-weight: 600; color: var(--muted); margin-left: 4px; }
 .quote { margin-left: auto; text-align: right; font-variant-numeric: tabular-nums; }
 .price { font-weight: 700; font-size: 17px; }
 .quote { display: block; padding: 2px 4px; border-radius: 8px; line-height: 1.2; }
@@ -91,6 +95,9 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .row:active { background: var(--panel2); }
 .row .rs { flex: 1; font-weight: 700; }
 .row .rs i { font-style: normal; font-weight: 500; color: var(--muted); margin-left: 2px; font-size: 12px; }
+/* Börsen-Kennzeichen je Zeile in der Marktsuche (ab 1.60) */
+.row .rs .xb { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 6px; border: 1px solid var(--line); color: var(--muted); font-size: 10px; font-weight: 600; vertical-align: 1px; white-space: nowrap; }
+.mtools .chips + .chips { margin-top: 6px; }
 .row .rp { font-variant-numeric: tabular-nums; min-width: 84px; text-align: right; }
 .row .rc { font-variant-numeric: tabular-nums; min-width: 66px; text-align: right; font-size: 13px; color: var(--muted); }
 .row .rc.up { color: var(--up); } .row .rc.down { color: var(--down); }

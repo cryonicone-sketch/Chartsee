@@ -30,7 +30,10 @@
   const IND = window.TradseeInd;   // Prüfung und Vorgaben der Indikator-Einstellungen (chart.js)
 
   const QUOTES = ['USDT', 'USDC', 'FDUSD', 'EUR', 'BTC', 'ETH', 'BNB', 'TRY', 'BRL', 'JPY', 'TUSD', 'DAI', 'USD1', 'PLN', 'ARS', 'MXN', 'ZAR', 'UAH', 'RON', 'COP', 'CZK', 'IDR', 'XRP', 'DOGE', 'SOL', 'TRX', 'BUSD'];
+  const XC = window.ChartseeEx;   // weitere Börsen (ab 1.60, exchanges.js)
   const splitSym = s => {
+    const p = XC.parse(s);
+    if (p) return [p.b, p.q];
     const m = Markets.map[s];
     if (m) return [m.b, m.q];
     for (const q of QUOTES) if (s.endsWith(q) && s.length > q.length) return [s.slice(0, -q.length), q];
@@ -111,11 +114,12 @@
     /* Kerzen laden. Ist Binance nicht erreichbar (kein „Symbol unbekannt“), werden nacheinander die Ausweichquellen
        gefragt. Das Ergebnis trägt in .src den Namen der Quelle. want = nur diese Quelle (Nachladen älterer Kerzen). */
     async klines(symbol, tf, endMs, want) {
+      if (XC.isExt(symbol)) return XC.klines(symbol, tf, endMs);   // Markt einer weiteren Börse: immer direkt dort
       const viaAlt = async () => {
         if (navigator.onLine === false) return null;
         for (const A of ALT) {
           if (want && want !== A.name) continue;
-          try { const r = await A.klines(symbol, tf, endMs); if (r.length || endMs) { r.src = A.name; return r; } } catch (e) { }
+          try { const r = await A.klines(symbol, tf, endMs); if (r.length || endMs) { r.src = A.name; r.fb = true; return r; } } catch (e) { }
         }
         return null;
       };
@@ -135,10 +139,11 @@
     /* Live-Kurs einer Ausweichquelle: alle 5 s die letzten Kerzen abfragen (kein WebSocket) */
     poll(symbol, tf, onBar, onState, src) {
       const A = ALT.find(x => x.name === src);
+      const get = XC.isExt(symbol) ? () => XC.klines(symbol, tf, 0, 3) : () => A.klines(symbol, tf, 0, 3);
       let closed = false, timer;
       const tick = async () => {
         if (closed) return;
-        try { const r = await A.klines(symbol, tf, 0, 3); if (closed) return; r.slice(-2).forEach(onBar); onState && onState(true); }
+        try { const r = await get(); if (closed) return; r.slice(-2).forEach(onBar); onState && onState(true); }
         catch (e) { onState && onState(false); }
         if (!closed) timer = setTimeout(tick, 5000);
       };
@@ -146,6 +151,12 @@
       return { close() { closed = true; clearTimeout(timer); } };
     },
     async tickers(symbols) {
+      const ext = symbols.filter(s => XC.isExt(s));
+      if (ext.length) {
+        const got = (await Promise.all(ext.map(s => XC.ticker(s).catch(() => null)))).filter(Boolean);
+        const bn = symbols.filter(s => !XC.isExt(s));
+        return bn.length ? got.concat(await this.tickers(bn).catch(() => [])) : got;
+      }
       let a;
       try {
         a = await this.getJSON('/api/v3/ticker/24hr?symbols=' + encodeURIComponent(JSON.stringify(symbols)));
@@ -160,6 +171,7 @@
     /* Tageswerte seit 0 Uhr Ortszeit (ab 1.58): 15-Minuten-Kerzen ab Mitternacht des Geräts. Jede Zeitzone mit
        Viertelstunden-Versatz fällt auf eine Kerzengrenze; Eröffnung = Kurs um 0 Uhr, dazu Tageshoch und -tief. */
     async dayStats(symbol, t0) {
+      if (XC.isExt(symbol)) return XC.dayStats(symbol, t0);
       const a = await this.getJSON(`/api/v3/klines?symbol=${encodeURIComponent(symbol)}&interval=15m&startTime=${t0}&limit=100`);
       if (!Array.isArray(a) || !a.length) return null;
       let h = -Infinity, l = Infinity;
@@ -201,6 +213,7 @@
       return { close() { closed = true; clearTimeout(timer); try { ws && ws.close(); } catch (e) { } } };
     },
     stream(symbol, tf, onBar, onState, src) {
+      if (XC.isExt(symbol)) return this.poll(symbol, tf, onBar, onState, src);   // weitere Börsen: alle 5 s abfragen
       if (src && src !== 'Binance' && ALT.some(x => x.name === src)) return this.poll(symbol, tf, onBar, onState, src);
       let ws, closed = false, idx = 0, retry = 0, timer;
       const schedule = () => { if (closed) return; idx++; retry++; timer = setTimeout(open, Math.min(1000 * retry, 8000)); };
@@ -222,27 +235,32 @@
   /* ---------- Marktliste (alle Binance-Spot-Märkte, lokal zwischengespeichert) ---------- */
   // Eigener Schlüssel ohne Präfix „tradsee.“, damit die Liste nicht in Sicherungen landet
   const MKEY = 'chartsee.cache.markets', MAX_AGE = 12 * 3600 * 1000;
+  // Ab 1.60 enthält die Liste auch die Märkte der weiteren Börsen (Eintrag x = Börsen-Kennung, leer = Binance-Spot)
   const Markets = {
-    list: [], map: {}, t: 0, loading: null, listeners: [],
-    set(l, t) {
-      this.list = l.map(([s, b, q]) => ({ s, b, q }));
+    bn: [], list: [], map: {}, t: 0, loading: null, listeners: [],
+    set(l, t) { this.bn = l; this.t = t || Date.now(); this.rebuild(); },
+    rebuild() {
+      this.list = this.bn.map(([s, b, q]) => ({ s, b, q, x: '' })).concat(XC.allMarkets());
       this.map = {}; this.list.forEach(m => { this.map[m.s] = m; });
-      this.t = t || Date.now();
     },
     init() {
-      try { const c = JSON.parse(localStorage.getItem(MKEY) || 'null'); if (c && Array.isArray(c.l) && c.l.length) this.set(c.l, c.t); } catch (e) { }
+      try { const c = JSON.parse(localStorage.getItem(MKEY) || 'null'); if (c && Array.isArray(c.l) && c.l.length) { this.bn = c.l; this.t = c.t; } } catch (e) { }
+      this.rebuild();
     },
     ensure(force) {
       if (this.loading) return this.loading;
-      if (!force && this.list.length && Date.now() - this.t < MAX_AGE) return Promise.resolve(true);
-      this.loading = Provider.markets().then(l => {
+      const notify = () => this.listeners.forEach(f => { try { f(); } catch (e) { } });
+      const bnFresh = !force && this.bn.length && Date.now() - this.t < MAX_AGE;
+      const pBn = bnFresh ? Promise.resolve(true) : Provider.markets().then(l => {
         if (l.length) {
           this.set(l);
           try { localStorage.setItem(MKEY, JSON.stringify({ t: this.t, l })); } catch (e) { }
-          this.listeners.forEach(f => { try { f(); } catch (e) { } });
+          notify();
         }
         return true;
-      }).catch(() => false).finally(() => { this.loading = null; });
+      }).catch(() => false);
+      const pX = XC.ensureAll(force, () => { this.rebuild(); notify(); });
+      this.loading = Promise.all([pBn, pX]).then(r => r[0]).finally(() => { this.loading = null; });
       return this.loading;
     },
     symbols() { return this.list.length ? this.list.map(m => m.s) : SYMBOLS; }
@@ -316,7 +334,7 @@
   window.addEventListener('resize', () => chart.resize());
 
   /* ---------- Laden ---------- */
-  let lastGood = state.symbol, reqId = 0, streamH = null, demo = false, dataSrc = 'Binance', moreBusy = false, noMore = false, retryTimer = null, tickTimer = null;
+  let lastGood = state.symbol, reqId = 0, streamH = null, demo = false, dataSrc = 'Binance', dataFb = false, moreBusy = false, noMore = false, retryTimer = null, tickTimer = null;
   const TOASTS = {
     trend: (EN ? 'Tap the start point, then the end point' : 'Startpunkt antippen, dann Endpunkt'),
     hline: (EN ? 'Tap a price level' : 'Preislevel antippen'),
@@ -341,12 +359,15 @@
   /* Kopfzeile: Kurs, 24h-Änderung und Änderung seit 0 Uhr Ortszeit (ab 1.58) */
   const midnight = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); };
   let tick24 = null, dayRef = null, dayBusy = false, dayTry = 0, chgMode = store.get('chgmode', '24h'), ddOpen = false;
+  // Tages- und 24h-Werte gibt es von Binance und von den weiteren Börsen, nicht aber von den Ausweichquellen
+  const srcLive = () => dataSrc === 'Binance' || XC.isExt(state.symbol);
+  const srcLabel = () => XC.isExt(state.symbol) ? XC.label(state.symbol) : dataFb ? dataSrc : 'Binance';
   const sgn = (v, dec) => (v >= 0 ? '+' : '') + fmt(v, dec == null ? 2 : dec);
   // Tagesbasis: von Binance (15-Minuten-Kerzen ab 0 Uhr), sonst aus den geladenen Kerzen, wenn sie 0 Uhr treffen
   function dayBase() {
     const t0 = midnight();
     if (dayRef && dayRef.sym === state.symbol && dayRef.t0 === t0) return dayRef;
-    if (!demo && dataSrc === 'Binance' && !dayBusy && Date.now() - dayTry > 15000) fetchDay();
+    if (!demo && srcLive() && !dayBusy && Date.now() - dayTry > 15000) fetchDay();
     const d = chart.data, s = tfSec();
     if (!demo && d.length && s <= 3600) {
       for (let i = d.length - 1; i >= 0; i--) {
@@ -377,7 +398,7 @@
     if (!d.length) return;
     const last = d[d.length - 1];
     const [b, q] = splitSym(state.symbol);
-    $('#sym-name').innerHTML = `${esc(b)}<i>${q ? '/' + esc(q) : ''}</i>`;
+    $('#sym-name').innerHTML = `${esc(b)}<i>${q ? '/' + esc(q) : ''}</i><small class="xsrc">${esc(srcLabel())}</small>`;
     $('#price').textContent = fmt(last.c, autoDec(last.c)) + (demo ? ' (Demo)' : '');
     const el = $('#change');
     if (typeof pct === 'number') updateHeader.pct = pct;
@@ -416,6 +437,7 @@
     try { bars = await Provider.klines(state.symbol, state.tf); } catch (e) { bars = null; bad = /HTTP 4(00|04)/.test(String(e.message)); }
     if (id !== reqId) return;
     dataSrc = (bars && bars.src) || 'Binance';
+    dataFb = !!(bars && bars.fb);
     if (bad && state.symbol !== lastGood) {
       toast((EN ? 'Symbol "' : 'Symbol „') + state.symbol + (EN ? '" not found' : '“ nicht gefunden'));
       state.symbol = lastGood; store.set('symbol', lastGood);
@@ -431,13 +453,13 @@
     refreshPatterns();
     if (pat.on && !chart.wv) focusBestPattern();
     updateHeader();
-    banner(demo ? (EN ? 'No connection – demo data (tap to retry)' : 'Keine Verbindung – Demo-Daten (antippen für neuen Versuch)') : dataSrc !== 'Binance' ? (EN ? 'Binance not reachable – prices from ' : 'Binance nicht erreichbar – Kurse von ') + dataSrc + (EN ? ' (tap to retry)' : ' (antippen für neuen Versuch)') : '');
+    banner(demo ? (EN ? 'No connection – demo data (tap to retry)' : 'Keine Verbindung – Demo-Daten (antippen für neuen Versuch)') : dataFb ? (EN ? 'Binance not reachable – prices from ' : 'Binance nicht erreichbar – Kurse von ') + dataSrc + (EN ? ' (tap to retry)' : ' (antippen für neuen Versuch)') : '');
     busy(false);
     if (demo) { retryTimer = setTimeout(load, 20000); return; }
     const sym = state.symbol;
     streamH = Provider.stream(sym, state.tf, bar => { chart.updateBar(bar); updateHeader(); tickWaves(); tickPatterns(); }, null, dataSrc);
     loadHistory(id);
-    if (dataSrc === 'Binance') fetchTicker();
+    if (srcLive()) fetchTicker();
   }
   async function fetchTicker() {
     const sym = state.symbol;
@@ -446,7 +468,7 @@
       if (t && sym === state.symbol) { tick24 = t; updateHeader(t.pct); }
     } catch (e) { }
     // Tagesbasis alle 30 s mit auffrischen (Tageshoch/-tief, Datumswechsel um Mitternacht)
-    if (sym === state.symbol && !demo && dataSrc === 'Binance') fetchDay();
+    if (sym === state.symbol && !demo && srcLive()) fetchDay();
     clearTimeout(tickTimer);
     tickTimer = setTimeout(() => { if (!demo) fetchTicker(); }, 30000);
   }
@@ -466,7 +488,7 @@
     e.stopPropagation();
     if (ddOpen) { closeDD(); return; }
     ddOpen = true; drawDD(); dd.classList.remove('hidden');
-    if (dataSrc === 'Binance' && !demo && !dayBusy) fetchDay();
+    if (srcLive() && !demo && !dayBusy) fetchDay();
   });
   dd.addEventListener('click', e => {
     e.stopPropagation();
@@ -486,7 +508,7 @@
       const pr = v => fmt(v, dec);
       const tz = -new Date().getTimezoneOffset() / 60;
       const tzs = 'UTC' + (tz >= 0 ? '+' : '−') + String(Math.abs(tz)).replace('.', EN ? '.' : ',');
-      let h = `<h3>${esc(splitSym(state.symbol).join('/').replace(/\/$/, ''))} · ${pr(last)}</h3>`;
+      let h = `<h3>${esc(splitSym(state.symbol).join('/').replace(/\/$/, ''))} · ${pr(last)} <small class="xsrc">${esc(srcLabel())}</small></h3>`;
       h += `<div class="sec">${EN ? 'Today (since 00:00 local time, ' : 'Heute (seit 0 Uhr Ortszeit, '}${tzs})</div>`;
       if (b && b.o > 0) {
         const ch = last - b.o, pc = ch / b.o * 100;
@@ -501,10 +523,10 @@
         const ch = last - t.o, pc = t.o ? ch / t.o * 100 : t.pct;
         h += kv(EN ? 'Price 24h ago' : 'Kurs vor 24 h', pr(t.o));
         h += kv(EN ? 'Change' : 'Änderung', `<b class="${cls(ch)}">${sgn(ch, dec)} · ${sgn(pc)} %</b>`);
-        h += kv(EN ? '24h high' : '24h-Hoch', pr(Math.max(t.h, last)));
-        h += kv(EN ? '24h low' : '24h-Tief', pr(Math.min(t.l, last)));
+        h += kv(EN ? '24h high' : '24h-Hoch', isFinite(t.h) ? pr(Math.max(t.h, last)) : '–');
+        h += kv(EN ? '24h low' : '24h-Tief', isFinite(t.l) ? pr(Math.min(t.l, last)) : '–');
         h += kv(EN ? '24h volume' : '24h-Umsatz', fmt(t.qv, t.qv >= 1000 ? 0 : 2) + ' ' + esc(splitSym(state.symbol)[1] || ''));
-      } else h += kv(EN ? 'Change' : 'Änderung', EN ? 'only with Binance' : 'nur mit Binance');
+      } else h += kv(EN ? 'Change' : 'Änderung', EN ? 'not available' : 'nicht verfügbar');
       const utcH = new Date(Date.UTC(2000, 0, 1)).toLocaleTimeString(LOC, { hour: '2-digit', minute: '2-digit' });
       h += `<p class="disc">${EN ? `The daily candle (1D) and the % in the candle legend use the exchange day, which starts at 00:00 UTC (${utcH} local time).` : `Die Tageskerze (1T) und die % in der Kerzen-Legende beziehen sich auf den Börsentag, der um 0 Uhr UTC beginnt (${utcH} Uhr Ortszeit).`}</p>`;
       root.innerHTML = h;
@@ -512,7 +534,7 @@
     render();
     const iv = setInterval(() => { if (sheetOpen && root.isConnected) render(); }, 1000);
     openSheet(EN ? 'Price details' : 'Kursdetails', root, () => clearInterval(iv));
-    if (dataSrc === 'Binance' && !demo) fetchDay();
+    if (srcLive() && !demo) fetchDay();
   }
   // Ältere Kerzen im Hintergrund bis HIST_BARS nachladen (ab 1.56), danach die Wellenanalyse einmal erneuern
   async function loadHistory(id) {
@@ -748,28 +770,34 @@
   const tickCache = {};
   $('#sym-btn').addEventListener('click', openSymbols);
   function openSymbols() {
-    const root = el((EN ? `<div><input class="search" id="q" placeholder="Search market, e.g. MANA or PEPEUSDT" autocomplete="off" autocapitalize="characters" spellcheck="false"><div id="mtools" class="mtools"></div><div id="mstat" class="mstat"></div><div id="list"></div></div>` : `<div><input class="search" id="q" placeholder="Markt suchen, z. B. MANA oder PEPEUSDT" autocomplete="off" autocapitalize="characters" spellcheck="false"><div id="mtools" class="mtools"></div><div id="mstat" class="mstat"></div><div id="list"></div></div>`));
+    const root = el((EN ? `<div><input class="search" id="q" placeholder="Search market, e.g. KAS or PEPEUSDT" autocomplete="off" autocapitalize="characters" spellcheck="false"><div id="mtools" class="mtools"></div><div id="mstat" class="mstat"></div><div id="list"></div></div>` : `<div><input class="search" id="q" placeholder="Markt suchen, z. B. KAS oder PEPEUSDT" autocomplete="off" autocapitalize="characters" spellcheck="false"><div id="mtools" class="mtools"></div><div id="mstat" class="mstat"></div><div id="list"></div></div>`));
     const input = $('#q', root), list = $('#list', root), mstat = $('#mstat', root), mtools = $('#mtools', root);
     /* Sortierung und Quote-Filter (ab 1.58, gemerkt): vol = 24h-Umsatz, up = 24h-% absteigend, down = 24h-% aufsteigend.
        Bei %-Sortierung zählen alle Märkte (auch die der Watchlist) und jede Zeile trägt ihren Rang. */
     const SORTS = [['vol', EN ? 'Volume' : 'Umsatz'], ['up', EN ? '% ▲ Gainers' : '% ▲ Gewinner'], ['down', EN ? '% ▼ Losers' : '% ▼ Verlierer']];
-    const QF = ['', 'USDT', 'USDC', 'FDUSD', 'EUR', 'BTC', 'ETH', 'BNB', 'TRY'];
-    let sortBy = store.get('msort', 'vol'), qf = store.get('mquote', '');
+    const QF = ['', 'USDT', 'USDC', 'FDUSD', 'EUR', 'USD', 'BTC', 'ETH', 'BNB', 'TRY'];
+    // Börsen-Filter (ab 1.60): alle Börsen, nur Binance-Spot oder eine der weiteren Börsen
+    const XF = [['', EN ? 'All exchanges' : 'Alle Börsen'], ['binance', 'Binance']].concat(XC.list.map(x => [x.id, x.short]));
+    let sortBy = store.get('msort', 'vol'), qf = store.get('mquote', ''), xf = store.get('mexch', '');
     if (!SORTS.some(x => x[0] === sortBy)) sortBy = 'vol';
     if (!QF.includes(qf)) qf = '';
+    if (!XF.some(x => x[0] === xf)) xf = '';
     const drawTools = () => {
       mtools.innerHTML = `<div class="seg">${SORTS.map(([k, n]) => `<button data-sort="${k}" class="${k === sortBy ? 'on' : ''}">${n}</button>`).join('')}</div>` +
-        `<div class="chips">${QF.map(q => `<button class="chip ${q === qf ? 'on' : ''}" data-qf="${q}">${q || (EN ? 'All' : 'Alle')}</button>`).join('')}</div>`;
+        `<div class="chips">${QF.map(q => `<button class="chip ${q === qf ? 'on' : ''}" data-qf="${q}">${q || (EN ? 'All' : 'Alle')}</button>`).join('')}</div>` +
+        `<div class="chips">${XF.map(([k, n]) => `<button class="chip ${k === xf ? 'on' : ''}" data-xf="${k}">${esc(n)}</button>`).join('')}</div>`;
     };
     drawTools();
     mtools.addEventListener('click', e => {
-      const a = e.target.closest('[data-sort]'), c = e.target.closest('[data-qf]');
+      const a = e.target.closest('[data-sort]'), c = e.target.closest('[data-qf]'), x = e.target.closest('[data-xf]');
       if (a) { sortBy = a.dataset.sort; store.set('msort', sortBy); }
       else if (c) { qf = c.dataset.qf; store.set('mquote', qf); }
+      else if (x) { xf = x.dataset.xf; store.set('mexch', xf); }
       else return;
       limit = PAGE; drawTools(); render(); $('#sheet-body').scrollTop = 0;
     });
-    const qOk = s => !qf || splitSym(s)[1] === qf;
+    const exOf = s => { const p = XC.parse(s); return p ? p.ex.id : 'binance'; };
+    const qOk = s => (!qf || splitSym(s)[1] === qf) && (!xf || exOf(s) === xf);
     const pctOf = s => { const t = tickCache[s]; return t && isFinite(t.pct) && t.qv > 0 ? t.pct : null; };
     // Märkte ohne Kurs oder ohne Umsatz stehen bei %-Sortierung am Ende
     const byPct = (a, b) => {
@@ -790,14 +818,14 @@
     const row = s => {
       const [b, q] = splitSym(s), fav = state.favs.includes(s), e = esc(s);
       const rk = ranks && ranks.has(s) ? `<div class="rk">${ranks.get(s)}</div>` : '';
-      return `<div class="row" data-s="${e}">${rk}<div class="rs">${esc(b)}<i>${q ? '/' + esc(q) : ''}</i></div>` + priceCells(s) +
+      return `<div class="row" data-s="${e}">${rk}<div class="rs">${esc(b)}<i>${q ? '/' + esc(q) : ''}</i><span class="xb">${esc(XC.label(s))}</span></div>` + priceCells(s) +
         (EN ? `<button class="star ${fav ? 'on' : ''}" data-star="${e}" aria-label="Favorite">${fav ? '★' : '☆'}</button></div>` : `<button class="star ${fav ? 'on' : ''}" data-star="${e}" aria-label="Favorit">${fav ? '★' : '☆'}</button></div>`);
     };
     const more = n => n > 0 ? `<button class="cta ghost more" data-more="1">${EN ? 'Show ' + n + ' more' : n + ' weitere anzeigen'}</button>` : '';
     const status = () => {
-      const n = Markets.list.length;
-      mstat.textContent = n ? (EN ? `${n.toLocaleString(LOC)} Binance spot markets` : `${n.toLocaleString(LOC)} Binance-Spot-Märkte`) + (Markets.loading ? (EN ? ' · updating …' : ' · wird aktualisiert …') : '')
-        : (Markets.loading ? (EN ? 'Loading all Binance markets …' : 'Lade alle Binance-Märkte …') : (EN ? 'Market list not loaded – default selection only' : 'Marktliste nicht geladen – nur Standardauswahl'));
+      const n = Markets.list.length, nx = XC.loadedCount() + (Markets.bn.length ? 1 : 0);
+      mstat.textContent = n ? (EN ? `${n.toLocaleString(LOC)} markets on ${nx} exchange${nx === 1 ? '' : 's'}` : `${n.toLocaleString(LOC)} Märkte von ${nx} Börse${nx === 1 ? '' : 'n'}`) + (Markets.loading ? (EN ? ' · updating …' : ' · wird aktualisiert …') : '')
+        : (Markets.loading ? (EN ? 'Loading all markets …' : 'Lade alle Märkte …') : (EN ? 'Market list not loaded – default selection only' : 'Marktliste nicht geladen – nur Standardauswahl'));
     };
     const norm = v => v.trim().toUpperCase().replace(/[^\p{L}\p{N}]/gu, '');
     const render = () => {
@@ -817,10 +845,11 @@
         html += (EN ? `<div class="sec">All markets (${rest.length.toLocaleString(LOC)}${qTxt}, ${sortTxt})</div>` : `<div class="sec">Alle Märkte (${rest.length.toLocaleString(LOC)}${qTxt}, ${sortTxt})</div>`) + rest.slice(0, limit).map(row).join('') + more(rest.length - limit);
         if (pctMode && !Object.keys(tickCache).length) html += (EN ? '<div class="row">Loading prices …</div>' : '<div class="row">Lade Kurse …</div>');
       } else {
+        // Verglichen wird Basis + Gegenwährung (z. B. KASUSDT), damit Märkte aller Börsen gleich behandelt werden
         const score = s => {
-          const [b, qt] = splitSym(s);
-          if (s === q) return 0; if (b === q) return 1; if (s.startsWith(q)) return 2; if (b.startsWith(q)) return 3;
-          if (s.includes(q)) return 4; return -1;
+          const [b, qt] = splitSym(s), k = b + qt;
+          if (k === q) return 0; if (b === q) return 1; if (k.startsWith(q)) return 2; if (b.startsWith(q)) return 3;
+          if (k.includes(q)) return 4; return -1;
         };
         const hits = [];
         for (const s of all) { if (!qOk(s)) continue; const sc = score(s); if (sc >= 0) hits.push([sc, s]); }
@@ -845,17 +874,19 @@
         if (c && c.textContent !== ct) { c.textContent = ct; c.className = 'rc ' + (t.pct >= 0 ? 'up' : 'down'); }
       });
     };
+    // Kurse aller Börsen parallel holen; jede Antwort fließt sofort ein (Neuaufbau höchstens alle 0,4 s)
+    let soonT = null;
+    const soon = () => { if (!soonT) soonT = setTimeout(() => { soonT = null; rerender(); }, 400); };
+    const take = a => { a.forEach(t => { tickCache[t.symbol] = t; }); soon(); };
+    const refreshExt = () => Promise.all(XC.list.map(x => XC.tickersOf(x.id).then(take).catch(() => { })));
     const refresh = async () => {
-      try {
-        const a = await Provider.allTickers();
-        a.forEach(t => { tickCache[t.symbol] = t; });
-        rerender();
-      } catch (e) {
-        try { (await Provider.tickers(state.favs.length ? state.favs : DEFAULT_FAVS)).forEach(t => { tickCache[t.symbol] = t; }); patch(); } catch (e2) { }
-      }
+      const bn = Provider.allTickers().then(take).catch(async () => {
+        try { take(await Provider.tickers(state.favs.length ? state.favs : DEFAULT_FAVS)); } catch (e2) { }
+      });
+      await Promise.all([bn, refreshExt()]);
       timer = setTimeout(refresh, 60000);
     };
-    const onMarkets = () => rerender();
+    const onMarkets = () => { rerender(); refreshExt(); };
     Markets.listeners.push(onMarkets);
     list.addEventListener('click', e => {
       if (e.target.closest('[data-more]')) { limit += 300; rerender(); return; }
@@ -875,7 +906,7 @@
     input.addEventListener('input', () => { limit = PAGE; render(); $('#sheet-body').scrollTop = 0; });
     render();
     openSheet((EN ? 'Markets' : 'Märkte'), root, () => {
-      clearTimeout(timer); clearTimeout(patchT); clearInterval(resortIv);
+      clearTimeout(timer); clearTimeout(patchT); clearTimeout(soonT); clearInterval(resortIv);
       if (live) { live.close(); live = null; }
       Markets.listeners = Markets.listeners.filter(f => f !== onMarkets);
     });
@@ -1824,7 +1855,7 @@
   setPatBtn();
 
   /* Info */
-  const APP_VERSION = '1.59';   // mit versionName in app/build.gradle.kts synchron halten
+  const APP_VERSION = '1.60';   // mit versionName in app/build.gradle.kts synchron halten
 
   /* ---------- Sicherung als Datei (ab 1.36) ----------
      Alles, was die App unter „tradsee.*“ im lokalen Speicher hält: Favoriten, Zeichnungen je Markt (Trendlinien, Linien,
@@ -2191,7 +2222,7 @@
       <button class="cta ghost" id="info-news" style="margin:0 0 10px">What's new</button>
       <p>Chartsee is an independent chart app with its own chart engine. It is not affiliated with TradingView or any other provider.</p>
       <p><b>How to use:</b> swipe to pan, pinch with two fingers to zoom, long-press to show the crosshair. Double-tap (or double-click) resets the view. The trash can deletes the selected drawing, a long press deletes all of them. <b>Text:</b> with nothing selected, the button places free text where you tap; if a line, zone or Fibonacci is selected, it gets a label.</p>
-      <p><b>Data:</b> public price data from Binance (crypto). If Binance is not reachable, the candles come from Bybit or OKX; a note in the chart then names the source. Watchlist, market search, sorting, 24h change and the change since midnight (with high/low of the day) are only available with Binance; with another source the change since midnight is taken from the loaded candles (timeframes up to 1h). Drawings and settings stay locally on your device. Via "Back up and load data" they can be saved to a file on the device and restored.</p>
+      <p><b>Data:</b> public price data from Binance (crypto). Since 1.60 the market search also contains the markets of Binance Futures, Bybit, MEXC, Gate, KuCoin, Bitget, HTX, Kraken, Bitvavo, OKX, Coinbase and Crypto.com; each row and the header name the exchange. On these exchanges live prices are refreshed every 5 seconds, and HTX and Kraken only provide their most recent candles. If Binance is not reachable for a Binance market, the candles come from Bybit or OKX; a note in the chart then names the source. In that case the change since midnight is taken from the loaded candles (timeframes up to 1h). Drawings and settings stay locally on your device. Via "Back up and load data" they can be saved to a file on the device and restored.</p>
       <p>Not investment advice. Prices may be delayed or incorrect. Elliott counts and chart patterns are heuristic and subjective.</p>
       <details><summary>Legal notice</summary>
         <p>Peter Walter</p>
@@ -2199,13 +2230,13 @@
       </details>
       <details><summary>Privacy</summary>
         <p>Chartsee has no user account and does not send any usage data to the developer. Drawings, symbols and settings are only stored locally on your device.</p>
-        <p>To load prices, the app retrieves public market data directly from Binance. For technical reasons Binance may process your IP address in the process. No account data is transmitted.</p>
+        <p>To load prices, the app retrieves public market data directly from Binance and, in the market search and for their markets, from the other exchanges listed above. For technical reasons these exchanges may process your IP address in the process. No account data is transmitted.</p>
         <p>The "Open in Claude" and "Open in ChatGPT" functions pass the generated analysis prompt to the respective website or app. Their privacy policies apply. This only happens when you take that action.</p>
         <p class="todo">Before publishing in the store: link a full privacy policy as a web page.</p>
       </details>
       <details><summary>Licenses and sources</summary>
         <p>The chart engine, the Elliott analysis, the chart pattern detection and the user interface were developed in-house by Peter Walter. No third-party libraries are included.</p>
-        <p>Price data: public Binance API. Binance and other brands mentioned belong to their respective owners.</p>
+        <p>Price data: public APIs of Binance and the other exchanges named. Binance and other brands mentioned belong to their respective owners.</p>
       </details>
       <p class="copy">© 2026 Peter Walter. All rights reserved.</p>
     </div>` : `<div class="about">
@@ -2215,7 +2246,7 @@
       <button class="cta ghost" id="info-news" style="margin:0 0 10px">Neuigkeiten</button>
       <p>Chartsee ist eine unabhängige Chart-App mit eigener Chart-Engine. Sie steht in keiner Verbindung zu TradingView oder anderen Anbietern.</p>
       <p><b>Bedienung:</b> Wischen verschiebt, Zwei-Finger-Geste zoomt, langes Drücken zeigt das Fadenkreuz. Doppeltippen (oder Doppelklick) setzt die Ansicht zurück. Der Papierkorb löscht die markierte Zeichnung, langes Drücken löscht alle. <b>Text:</b> ohne Markierung setzt der Knopf einen freien Text an die angetippte Stelle; ist eine Linie, Zone oder Fibonacci markiert, wird sie beschriftet.</p>
-      <p><b>Daten:</b> Öffentliche Kursdaten von Binance (Krypto). Ist Binance nicht erreichbar, kommen die Kerzen von Bybit oder OKX; ein Hinweis im Chart nennt dann die Quelle. Watchlist, Marktsuche, Sortierung, 24h-Änderung und die Änderung seit 0 Uhr (mit Tageshoch/-tief) gibt es nur mit Binance; mit einer anderen Quelle wird die Änderung seit 0 Uhr aus den geladenen Kerzen berechnet (Zeitrahmen bis 1h). Zeichnungen und Einstellungen bleiben lokal auf deinem Gerät. Über „Daten sichern und laden“ lassen sie sich als Datei auf dem Gerät sichern und wiederherstellen.</p>
+      <p><b>Daten:</b> Öffentliche Kursdaten von Binance (Krypto). Seit 1.60 enthält die Marktsuche auch die Märkte von Binance Futures, Bybit, MEXC, Gate, KuCoin, Bitget, HTX, Kraken, Bitvavo, OKX, Coinbase und Crypto.com; jede Zeile und die Kopfzeile nennen die Börse. Bei diesen Börsen wird der Live-Kurs alle 5 Sekunden abgefragt, HTX und Kraken liefern nur ihre jüngsten Kerzen. Ist Binance bei einem Binance-Markt nicht erreichbar, kommen die Kerzen von Bybit oder OKX; ein Hinweis im Chart nennt dann die Quelle. In diesem Fall wird die Änderung seit 0 Uhr aus den geladenen Kerzen berechnet (Zeitrahmen bis 1h). Zeichnungen und Einstellungen bleiben lokal auf deinem Gerät. Über „Daten sichern und laden“ lassen sie sich als Datei auf dem Gerät sichern und wiederherstellen.</p>
       <p>Keine Anlageberatung. Kurse können verzögert oder fehlerhaft sein. Elliott-Zählungen und Chartmuster sind heuristisch und subjektiv.</p>
       <details><summary>Impressum</summary>
         <p>Peter Walter</p>
@@ -2223,13 +2254,13 @@
       </details>
       <details><summary>Datenschutz</summary>
         <p>Chartsee hat kein Benutzerkonto und sendet keine Nutzungsdaten an den Entwickler. Zeichnungen, Symbole und Einstellungen werden nur lokal auf deinem Gerät gespeichert.</p>
-        <p>Zum Laden der Kurse ruft die App öffentliche Marktdaten direkt bei Binance ab. Dabei kann Binance technisch bedingt deine IP-Adresse verarbeiten. Es werden keine Kontodaten übertragen.</p>
+        <p>Zum Laden der Kurse ruft die App öffentliche Marktdaten direkt bei Binance ab sowie – in der Marktsuche und für deren Märkte – bei den oben genannten weiteren Börsen. Dabei können diese Börsen technisch bedingt deine IP-Adresse verarbeiten. Es werden keine Kontodaten übertragen.</p>
         <p>Die Funktionen „In Claude öffnen“ und „In ChatGPT öffnen“ übergeben den erzeugten Analyse-Prompt an die jeweilige Website bzw. App. Dafür gelten deren Datenschutzbestimmungen. Das passiert nur auf deine Aktion hin.</p>
         <p class="todo">Vor Veröffentlichung im Store: vollständige Datenschutzerklärung als Webseite verlinken.</p>
       </details>
       <details><summary>Lizenzen und Quellen</summary>
         <p>Die Chart-Engine, die Elliott-Analyse, die Chartmustererkennung und die Oberfläche sind Eigenentwicklungen von Peter Walter. Es werden keine Drittanbieter-Bibliotheken eingebunden.</p>
-        <p>Kursdaten: öffentliche Binance-Schnittstelle. Binance und weitere genannte Marken gehören ihren jeweiligen Inhabern.</p>
+        <p>Kursdaten: öffentliche Schnittstellen von Binance und den genannten weiteren Börsen. Binance und weitere genannte Marken gehören ihren jeweiligen Inhabern.</p>
       </details>
       <p class="copy">© 2026 Peter Walter. Alle Rechte vorbehalten.</p>
     </div>`);
