@@ -8,6 +8,18 @@
   'use strict';
   root.ChartseeChangelog = [
     {
+      v: '1.60', date: '16.12.2026', items: [
+        ['neu', 'Märkte: Neben Binance-Spot enthält die Suche jetzt die Märkte von Binance Futures, Bybit, MEXC, Gate, KuCoin, Bitget, HTX, Kraken, Bitvavo, OKX, Coinbase und Crypto.com – z. B. Kaspa (KAS), das es bei Binance-Spot nicht gibt. Jede Zeile nennt die Börse, gleiche Paare mehrerer Börsen stehen untereinander.',
+          'Markets: besides Binance spot, the search now contains the markets of Binance Futures, Bybit, MEXC, Gate, KuCoin, Bitget, HTX, Kraken, Bitvavo, OKX, Coinbase and Crypto.com – e.g. Kaspa (KAS), which is not on Binance spot. Each row names the exchange; the same pair on several exchanges is listed one below the other.'],
+        ['neu', 'Märkte: zusätzlicher Filter nach Börse (Alle Börsen, Binance oder eine einzelne Börse) und Gegenwährung USD. Die Wahl bleibt gespeichert.',
+          'Markets: additional filter by exchange (all exchanges, Binance or a single exchange) and quote currency USD. The choice is remembered.'],
+        ['info', 'Kopfzeile und Kursdetails zeigen unter dem Markt die Börse, von der die Kurse stammen. Märkte anderer Börsen lassen sich wie gewohnt in die Watchlist legen.',
+          'Header and price details show the exchange the prices come from below the market. Markets of other exchanges can be added to the watchlist as usual.'],
+        ['info', 'Bei den weiteren Börsen wird der Live-Kurs alle 5 Sekunden abgefragt. HTX und Kraken liefern nur ihre jüngsten Kerzen (HTX bis 2000, Kraken 720), ältere lassen sich dort nicht nachladen. Bei Kraken bezieht sich die Tagesänderung auf 0 Uhr UTC.',
+          'On the other exchanges the live price is refreshed every 5 seconds. HTX and Kraken only provide their most recent candles (HTX up to 2000, Kraken 720); older ones cannot be loaded there. On Kraken the daily change refers to 00:00 UTC.']
+      ]
+    },
+    {
       v: '1.59', date: '10.12.2026', items: [
         ['neu', 'Elliott: Welle (iv) kann jetzt als erweiterte Korrektur (W)-(X)-(Y) gezählt werden, deren (X) über das Ende von (iii) hinausläuft. Ist der Anstieg zu (X) kein gültiger Fünfwellen-Impuls, wird diese Lesart zur Primärzählung mit Zielzone für Welle (v); die bisherige Zählung bleibt als Alternative.',
           'Elliott: wave (iv) can now be counted as an expanded correction (W)-(X)-(Y) whose (X) exceeds the end of (iii). If the rise into (X) is not a valid five-wave impulse, this reading becomes the primary count with a target zone for wave (v); the previous count remains as the alternative.']

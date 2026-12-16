@@ -185,7 +185,55 @@ public class MainActivity extends Activity {
             }
             prefs.edit().remove("autoUri").remove("autoName").apply();
         }
+
+        /** Abruf für Börsen ohne CORS-Freigabe (ab 1.60). Ergebnis asynchron über window.__tsHttp(id, status, body).
+            Nur https und nur die Börsen-Schnittstellen in HTTP_HOSTS. */
+        @JavascriptInterface
+        public void httpGet(final String id, final String url) {
+            net.execute(() -> {
+                int code = 0;
+                String body = "";
+                java.net.HttpURLConnection c = null;
+                try {
+                    java.net.URL u = new java.net.URL(url);
+                    if (!"https".equals(u.getProtocol()) || !HTTP_HOSTS.contains(u.getHost())) throw new IOException("host");
+                    c = (java.net.HttpURLConnection) u.openConnection();
+                    c.setConnectTimeout(10000);
+                    c.setReadTimeout(15000);
+                    c.setInstanceFollowRedirects(false);
+                    c.setRequestProperty("Accept", "application/json");
+                    code = c.getResponseCode();
+                    InputStream in = code >= 400 ? c.getErrorStream() : c.getInputStream();
+                    if (in != null) {
+                        ByteArrayOutputStream bo = new ByteArrayOutputStream();
+                        byte[] buf = new byte[16384];
+                        int n;
+                        while ((n = in.read(buf)) > 0) {
+                            bo.write(buf, 0, n);
+                            if (bo.size() > 8 * 1024 * 1024) break;
+                        }
+                        in.close();
+                        body = bo.toString("UTF-8");
+                    }
+                } catch (Exception e) {
+                    code = 0;
+                    body = "";
+                } finally {
+                    if (c != null) c.disconnect();
+                }
+                final String js = "window.__tsHttp&&window.__tsHttp(" + JSONObject.quote(id) + "," + code + "," + JSONObject.quote(body) + ")";
+                web.post(() -> web.evaluateJavascript(js, null));
+            });
+        }
     }
+
+    private static final java.util.Set<String> HTTP_HOSTS = new java.util.HashSet<>(java.util.Arrays.asList(
+            "api.binance.com", "data-api.binance.vision", "fapi.binance.com",
+            "api.bybit.com", "api.mexc.com", "api.gateio.ws", "api.kucoin.com", "api.bitget.com",
+            "api.huobi.pro", "api.kraken.com", "api.bitvavo.com", "www.okx.com",
+            "api.exchange.coinbase.com", "api.coinbase.com", "api.crypto.com"));
+    /** Eigener Pool für Börsen-Abrufe, damit Dateisicherungen (io) nicht auf langsame Netzantworten warten. */
+    private final ExecutorService net = Executors.newFixedThreadPool(4);
 
     private void startDoc(String action, String name, int req, String op) {
         Intent i = new Intent(action);
