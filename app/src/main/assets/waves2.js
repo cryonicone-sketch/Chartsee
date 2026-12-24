@@ -3,7 +3,7 @@
   'use strict';
   const W = root.TradseeWaves, EW = root.TradseeElliott;
   const { clamp, avg } = W;
-  const fx = (v, d) => (Math.round(v * Math.pow(10, d)) / Math.pow(10, d)).toString().replace('.', EN ? '.' : ',');
+  const fx = W.fx, priceDec = W.priceDec;
   const pcs = r => fx(r * 100, 1) + ' %';
   /* Fibonacci-Marke zwischen a (Anfang) und b (Ende) bei Anteil r von b zurück Richtung a – bei mehr als Verdopplung logarithmisch */
   const fibBack = (a, b, r) => (Math.max(a, b) / Math.min(a, b) > 2 && a > 0 && b > 0) ? b * Math.pow(a / b, r) : b - r * (b - a);
@@ -86,32 +86,32 @@
 
     /* ---- Szenario aufbauen ---- */
     const sc = { kind: H.kind, dir: d, n: nW, score: counts[gp].score, deg: gp, path: [], zone: null, boxes: [], invalid: null, title: '', state: '', next: '' };
-    const W1 = d * (P[1] - P[0]);
     const cand = [];
     const add = (p, label, w) => { if (p > 0 && isFinite(p)) cand.push({ p, label, w: w || 1 }); };
-    const dirSign = (up ? 1 : -1);
+    // Projektion „r × Strecke a→b ab base“: linear, bei großer Spanne der Struktur (mehr als Verdopplung) logarithmisch; aufwärts nur bis
+    // zum 10-Fachen, wie in waves5.js (ab 1.62). Vorher rechnete dieses Szenario immer linear, z. B. 100 → 45 → 80: Welle 3 bei -8,99.
+    const pMax = Math.max(...P, last), pMin = Math.min(...P, last), LG = pMin > 0 && pMax / pMin > 2 && (!up || pMax / pMin <= 10);
+    const prj = (base, a, b, r) => LG ? base * Math.pow(b / a, r) : base + r * (b - a);
     let endDir = 0, startPt = { t: T[T.length - 1], p: P[P.length - 1] };
     const lastPivot = L[m - 1];
     // Gegenbewegung seit Ende der Zählung (Kerzen + spätere Pivots): bei Welle 3 → laufende Welle 4
     const counterExt = W.extremeAfter(L, H.e, d, bars);
-    const p4Theo = nW === 3 ? P[3] - d * d * (P[3] - P[2]) * 0.382 : null;
+    const p4Theo = nW === 3 ? prj(P[3], P[3], P[2], 0.382) : null;
     const p4Act = nW === 3 && counterExt !== null && (d > 0 ? counterExt < p4Theo : counterExt > p4Theo) ? counterExt : null;
     if (H.kind === 'imp' && nW <= 4) {
       // Impuls läuft noch: restliche Wellen projizieren
       endDir = d;
-      if (nW === 2) { [1, 1.618, 2.618].forEach(r => add(P[2] + d * W1 * r, 'W3 ' + fx(r * 100, 1) + '%', 1)); }
+      if (nW === 2) { [1, 1.618, 2.618].forEach(r => add(prj(P[2], P[0], P[1], r), 'W3 ' + fx(r * 100, 1) + '%', 1)); }
       if (nW <= 3) {
-        const p3 = nW === 2 ? P[2] + d * 1.618 * W1 : P[3];
-        const w3 = d * (p3 - P[2]);
-        if (p4Act === null) [0.236, 0.382, 0.5].forEach(r => add(p3 - d * w3 * r, 'W4 ' + fx(r * 100, 1) + '%', 0.6));
+        const p3 = nW === 2 ? prj(P[2], P[0], P[1], 1.618) : P[3];
+        if (p4Act === null) [0.236, 0.382, 0.5].forEach(r => add(prj(p3, p3, P[2], r), 'W4 ' + fx(r * 100, 1) + '%', 0.6));
         // Welle 4: tatsächliches Extrem, falls der Kurs schon tiefer (bzw. höher) gelaufen ist als die 38,2-%-Annahme
-        const p4 = p4Act !== null ? p4Act : p3 - d * w3 * 0.382;
-        [0.618, 1, 1.618].forEach(r => add(p4 + d * W1 * r, 'W5 ' + fx(r * 100, 1) + '%', 1.2));
-        const w3a = d * (p3 - P[2]);
-        [0.382, 0.618].forEach(r => add(p4 + d * w3a * r, 'W5=W3×' + fx(r, 3), 0.9));
+        const p4 = p4Act !== null ? p4Act : prj(p3, p3, P[2], 0.382);
+        [0.618, 1, 1.618].forEach(r => add(prj(p4, P[0], P[1], r), 'W5 ' + fx(r * 100, 1) + '%', 1.2));
+        [0.382, 0.618].forEach(r => add(prj(p4, P[2], p3, r), 'W5=W3×' + fx(r, 3), 0.9));
       } else {
-        [0.618, 1, 1.618].forEach(r => add(P[4] + d * W1 * r, 'W5 ' + fx(r * 100, 1) + '%', 1.2));
-        [0.382, 0.618, 1].forEach(r => add(P[4] + d * d * (P[3] - P[2]) * r, 'W5=W3×' + fx(r, 3), 0.9));
+        [0.618, 1, 1.618].forEach(r => add(prj(P[4], P[0], P[1], r), 'W5 ' + fx(r * 100, 1) + '%', 1.2));
+        [0.382, 0.618, 1].forEach(r => add(prj(P[4], P[2], P[3], r), 'W5=W3×' + fx(r, 3), 0.9));
       }
       // Retracement der übergeordneten Bewegung (Grad+1) als zusätzliche Konfluenz
       const G = Ls[Math.min(3, gp + 1)];
@@ -124,7 +124,9 @@
       sc.state = (EN ? 'Wave ' : 'Welle ') + wl(nW) + (EN ? ' complete, wave ' : ' abgeschlossen, Welle ') + wl(nW + 1) + (EN ? ' running or next' : ' läuft bzw. folgt');
       sc.next = nW === 2 ? (EN ? 'Wave ' : 'Welle ') + wl(3) + (EN ? ' (usually the strongest), then ' : ' (meist stärkste), danach ') + wl(4) + (EN ? ' and ' : ' und ') + wl(5) : nW === 3 ? (EN ? 'Correction ' : 'Korrektur ') + wl(4) + (EN ? ', then ' : ', danach ') + wl(5) : (EN ? 'Final wave ' : 'Endwelle ') + wl(5);
       sc.invalid = { p: nW === 2 ? P[0] : P[1], text: nW === 2 ? (EN ? 'Above start of wave ' : 'Über Start von Welle ') + wl(1) : (EN ? 'Drop into the range of wave ' : 'Rückfall in den Bereich von Welle ') + wl(1) };
-      if (!up) sc.invalid.text = sc.invalid.text.replace((EN ? 'Drop into' : 'Rückfall in'), (EN ? 'Rise into' : 'Anstieg in')).replace((EN ? 'Above' : 'Über'), (EN ? 'Above' : 'Über'));
+      if (!up) sc.invalid.text = sc.invalid.text.replace((EN ? 'Drop into' : 'Rückfall in'), (EN ? 'Rise into' : 'Anstieg in'));
+      // Aufwärts liegt die Marke unter dem Start von Welle 1 (ab 1.62; vorher stand dort auch bei Aufwärtsimpulsen „Über Start“)
+      else sc.invalid.text = sc.invalid.text.replace((EN ? 'Above start' : 'Über Start'), (EN ? 'Below start' : 'Unter Start'));
     } else if (H.kind === 'imp' || H.kind === 'diag') {
       // 5 Wellen fertig (Impuls oder Diagonale, ab 1.47) → Korrektur
       endDir = -d;
@@ -161,11 +163,10 @@
       // Zwischenwellen (bei laufendem Impuls) einzeichnen
       if (H.kind === 'imp' && nW <= 3) {
         let cp = startRef.p, ct = t0;
-        let w3 = nW === 2 ? 1.618 * W1 : d * (P[3] - P[2]);
         if (nW === 2) {
           // Welle-3-Ziel nie negativ: bei Abwärtsimpulsen mit großer Spanne logarithmisch projizieren
-          let p3 = P[2] + d * 1.618 * W1;
-          if (!(p3 > P[2] * 0.2) && d < 0) { p3 = P[2] * Math.pow(P[1] / P[0], 1.618); w3 = d * (p3 - P[2]); }
+          let p3 = prj(P[2], P[0], P[1], 1.618);
+          if (!(p3 > P[2] * 0.2) && d < 0) p3 = P[2] * Math.pow(P[1] / P[0], 1.618);
           ct += Math.round(dur(p3 - cp) * tfSec); cp = p3;
           sc.path.push({ t: ct, p: cp, label: wl(3) });
         }
@@ -176,7 +177,7 @@
           sc.path.push({ t: bars[ti].t, p: p4Act, label: wl(4) + '?' });
           tt = bars[n - 1].t + Math.round(dur(tgt - p4Act) * tfSec);
         } else {
-          let p4 = cp - d * 0.382 * w3;
+          let p4 = prj(cp, cp, P[2], 0.382);
           // Welle 4 nie in den Bereich von Welle 1 (Impulsregel, ab 1.45 auch für den gezeichneten Pfad)
           if (d > 0 ? p4 <= P[1] : p4 >= P[1]) p4 = P[1] + d * 0.1 * Math.abs(cp - P[1]);
           ct += Math.round(dur(p4 - cp) * tfSec);
@@ -196,7 +197,7 @@
     const alt = { kind: 'bounce', dir: -Math.sign(leg), path: [], boxes: [], title: (EN ? 'Alternative: counter-move into the typical retracement zone' : 'Alternative: Gegenbewegung bis zur Regelanlaufzone'), zone: null };
     const rz = [0.5, 0.618, 0.786].map(r => ({ r, p: fibBack(pp.p, lp.p, r) }));
     // Box beginnt am Wendepunkt, an dem die Gegenbewegung startet (nicht am vorherigen Extrem → sonst überdeckt sie den Kursverlauf)
-    alt.boxes.push({ t0: lp.t, t1: Math.max(lp.t, bars[n - 1].t) + 40 * tfSec, levels: rz.map(x => ({ p: x.p, label: fx(x.r * 100, 1) + '% (' + fx(x.p, 2) + ')' })), kind: 'retr' });
+    alt.boxes.push({ t0: lp.t, t1: Math.max(lp.t, bars[n - 1].t) + 40 * tfSec, levels: rz.map(x => ({ p: x.p, label: fx(x.r * 100, 1) + '% (' + fx(x.p, priceDec(x.p)) + ')' })), kind: 'retr' });
     const midR = rz[1].p;
     alt.zone = { lo: Math.min(rz[0].p, rz[2].p), hi: Math.max(rz[0].p, rz[2].p) };
     alt.path.push({ t: lp.t, p: lp.p, label: '' });
@@ -240,7 +241,7 @@
     }
 
     /* ---- Analysetext (nur Sachstand, keine Empfehlung) ---- */
-    const dec = last >= 100 ? 2 : last >= 1 ? 3 : 5, f = v => fx(v, dec);
+    const dec = priceDec(last), f = v => fx(v, dec);
     const txt = [];
     const degNames = W.degNames(tfSec), dg = degNames[gp];
     txt.push((EN ? 'Primary count (degree ' : 'Primäre Zählung (Grad ') + dg + '): ' + sc.title + '. ' + sc.state + '.');
@@ -268,7 +269,7 @@
     if (opts.harmonize !== false && W.harmonize && !opts.deferHarmonize) W.harmonize(res, bars);
     return res;
   }
-  /* Toleranz einer Zielzone: 2,5 ATR, mindestens 1,5 % und höchstens 3,5 % vom Kurs. Ohne Obergrenze wurden die Zonen auf
+  /* Toleranz einer Zielzone: 2,5 ATR, mindestens 1,5 % und höchstens 5 % vom Kurs. Ohne Obergrenze wurden die Zonen auf
      großen Zeitrahmen (großer ATR) im Rückblick-Test im Median 7–15 % und teils über 20 % breit. */
   W.zoneTol = (atr, last) => Math.min(Math.max(atr * 2.5, last * 0.015), last * 0.05);
   W.confluence = confluence;

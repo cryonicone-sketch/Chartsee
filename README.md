@@ -80,6 +80,17 @@ keytool -genkeypair -v -keystore chartsee.jks -alias chartsee -keyalg RSA -keysi
 
 Wechsel von Debug- auf Release-APK: Die Debug-Version einmal deinstallieren (Zeichnungen und Einstellungen gehen dabei verloren).
 
+## Änderungen in 1.62 (Wellen-Engine)
+
+- `waves.js`: Regelprüfung (`evalImp`, `abcType`, `evalWxy`, `evalTri`, `evalDiag`) ab einer Spanne über 2x logarithmisch (`W.logP`), wie die Ziele. Hysterese der Schwellen zwei statt einer Rasterstufe. Überschrittene Wellenenden zählen nicht mehr (`countDegree`). Abgeschnittene Welle 5 nur, wenn sie Welle 4 zu mindestens 61,8 % zurückläuft (Plausibilitätsgrenze). ATR nur einmal je Analyse.
+- `waves2.js`, `waves3.js`: Zielzone nur aus Marken, die der Kurs noch nicht erreicht hat; Ungültigkeit bei Flats am Ende von B bzw. bei 200 % von A; keine leere Zone.
+- `waves4.js`: 1W-Zählungen, deren laufende [v] regelwidrig länger als [iii] ist, entfallen; aktueller Kurs fließt in die letzte Wochenkerze ein.
+- `waves5.js`: oberste Struktur = beste vollständig durchgezählte Lesart aller groben Startpunkte (vorher erster passender Grad); Regeln der laufenden Wellen 2/4/5 unabhängig von der Rolle; Pfadziele nie ≤ 0; vorläufiges Wellenende „(v)?“; Absturz behoben, der die verschachtelte Zählung abschaltete.
+- `waves6.js`: erweiterte Welle 4 auch abwärts; muss die normale Regelprüfung bestehen; nicht primär, solange eine 1W-Zählung führt.
+- `app.js`: Wochenkerzen nach dem Wochenwechsel neu laden; Merkschlüssel der 1W-Zählung mit genauem Kurs.
+- `waves.js`–`waves3.js` und `waves4.js`–`waves6.js` gehören zusammen: nicht mit Dateien aus 1.61 mischen.
+- versionCode 62.
+
 ## Änderungen in 1.54
 
 - Sprache Deutsch / Englisch: neue Datei `i18n.js` (wird als erstes Skript geladen) stellt `LANG`, `EN`, `LOC` und `setLang()` bereit.

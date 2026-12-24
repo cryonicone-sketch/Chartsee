@@ -334,7 +334,7 @@
   window.addEventListener('resize', () => chart.resize());
 
   /* ---------- Laden ---------- */
-  let lastGood = state.symbol, reqId = 0, streamH = null, demo = false, dataSrc = 'Binance', dataFb = false, moreBusy = false, noMore = false, retryTimer = null, tickTimer = null;
+  let lastGood = state.symbol, reqId = 0, streamH = null, demo = false, dataSrc = 'Binance', dataFb = false, moreBusy = false, noMore = false, wvReady = false, wvT0 = 0, wvFit = null, retryTimer = null, tickTimer = null;
   const TOASTS = {
     trend: (EN ? 'Tap the start point, then the end point' : 'Startpunkt antippen, dann Endpunkt'),
     hline: (EN ? 'Tap a price level' : 'Preislevel antippen'),
@@ -431,7 +431,7 @@
     const id = ++reqId;
     clearTimeout(retryTimer);
     if (streamH) { streamH.close(); streamH = null; }
-    noMore = false; moreBusy = false; updateHeader.pct = undefined; tick24 = null; dayRef = null;
+    noMore = false; moreBusy = false; wvReady = false; wvT0 = 0; wvFit = null; updateHeader.pct = undefined; tick24 = null; dayRef = null;
     busy(true);
     let bars = null, bad = false;
     try { bars = await Provider.klines(state.symbol, state.tf); } catch (e) { bars = null; bad = /HTTP 4(00|04)/.test(String(e.message)); }
@@ -448,17 +448,17 @@
     if (demo) bars = demoBars(tfSec());
     chart.setData(bars, tfSec(), true);
     chart.setDrawings(store.get('draw.' + state.symbol, []));
-    refreshWaves();
-    if (chart.wv) chart.fitWaves2();
+    wvFit = viewOf();
+    refreshWaves();          // zeigt bis zum Ende von prepareWaves nur den Hinweis „Wellen werden gezählt“
     refreshPatterns();
-    if (pat.on && !chart.wv) focusBestPattern();
+    if (pat.on && !ew.on) focusBestPattern();
     updateHeader();
     banner(demo ? (EN ? 'No connection – demo data (tap to retry)' : 'Keine Verbindung – Demo-Daten (antippen für neuen Versuch)') : dataFb ? (EN ? 'Binance not reachable – prices from ' : 'Binance nicht erreichbar – Kurse von ') + dataSrc + (EN ? ' (tap to retry)' : ' (antippen für neuen Versuch)') : '');
     busy(false);
     if (demo) { retryTimer = setTimeout(load, 20000); return; }
     const sym = state.symbol;
     streamH = Provider.stream(sym, state.tf, bar => { chart.updateBar(bar); updateHeader(); tickWaves(); tickPatterns(); }, null, dataSrc);
-    loadHistory(id);
+    prepareWaves(id);
     if (srcLive()) fetchTicker();
   }
   async function fetchTicker() {
@@ -536,27 +536,41 @@
     openSheet(EN ? 'Price details' : 'Kursdetails', root, () => clearInterval(iv));
     if (srcLive() && !demo) fetchDay();
   }
-  // Ältere Kerzen im Hintergrund bis HIST_BARS nachladen (ab 1.56), danach die Wellenanalyse einmal erneuern
+  /* Erst laden, dann zählen (ab 1.61). Vorher lief die erste Zählung sofort auf den ersten 1000 Kerzen und nach dem
+     Nachladen der Historie (bzw. der Wochenkerzen) noch einmal – nach einigen Sekunden stand ohne Zutun eine andere
+     Zählung im Chart (gemeldet: KAS/USDT Bitget 1T). Jetzt gibt es genau eine Zählung, sobald alle Kerzen da sind. */
+  async function prepareWaves(id) {
+    await loadHistory(id);
+    if (id !== reqId) return;
+    wvT0 = chart.data.length ? chart.data[0].t : 0;
+    wvReady = true;
+    refreshWaves(); refreshPatterns();
+  }
+  // Ältere Kerzen im Hintergrund bis HIST_BARS nachladen (höchstens 4 Abrufe, wie withHistory)
   async function loadHistory(id) {
-    let got = false;
-    for (let k = 0; k < 4 && id === reqId && !noMore && chart.data.length < HIST_BARS; k++) {
-      if (moreBusy) { await new Promise(r => setTimeout(r, 300)); continue; }
+    let pages = 0, fails = 0;
+    while (pages < 4 && id === reqId && !noMore && chart.data.length < HIST_BARS) {
       const n0 = chart.data.length;
-      await loadMore();
-      if (chart.data.length <= n0) break;
-      got = true;
+      if (moreBusy) await new Promise(r => setTimeout(r, 200));   // Nutzer scrollt gerade zurück: dessen Abruf zählt mit
+      else {
+        await loadMore();
+        if (id === reqId && !noMore && chart.data.length <= n0) {
+          if (++fails > 1) break;                                   // Netzfehler: einmal wiederholen
+          await new Promise(r => setTimeout(r, 800));
+        }
+      }
+      if (chart.data.length > n0) pages++;
     }
-    if (got && id === reqId) { refreshWaves(); refreshPatterns(); }
   }
   async function loadMore() {
     if (demo || moreBusy || noMore || chart.data.length >= 6000) return;
     moreBusy = true;
-    const id = reqId, first = chart.data[0];
+    const id = reqId, first = chart.data[0], n0 = chart.data.length;
     try {
       const older = await Provider.klines(state.symbol, state.tf, first.t * 1000 - 1, dataSrc);
-      if (id === reqId) { if (older.length) chart.prepend(older); else noMore = true; }
+      if (id === reqId) { if (older.length) chart.prepend(older); if (chart.data.length <= n0) noMore = true; }
     } catch (e) { }
-    moreBusy = false;
+    if (id === reqId) moreBusy = false;
   }
   $('#banner').addEventListener('click', () => { Provider.altUntil = 0; load(); });
 
@@ -1051,13 +1065,18 @@
   const anchorKey = (sym, sec) => sym + '|' + sec;
   // Schwellen je Markt und Zeitrahmen (ab 1.56, dauerhaft gespeichert): Die Kalibrierung behält sie, solange sich der neue
   // Wert um höchstens eine Rasterstufe unterscheidet. So verschwinden knappe Wellen nicht, nur weil eine Kerze dazukommt.
-  const thrKey = (sym, sec) => 'ew.thr.' + sym + '|' + sec;
-  const prevThr = (sym, sec) => { const t = store.get(thrKey(sym, sec), null); return Array.isArray(t) && t.length === 4 ? t : null; };
-  const keepAnchor = (r, sym, sec) => {
+  // Ab 1.61 mit Kerzenzahl: Schwellen aus einer anderen Datenbasis (z. B. 1000 statt 1800 Kerzen) werden nicht übernommen.
+  const thrKey = (sym, sec) => 'ew.thr2.' + sym + '|' + sec;
+  const prevThr = (sym, sec, n) => { const o = store.get(thrKey(sym, sec), null); return o && Array.isArray(o.t) && o.t.length === 4 && Math.abs(o.n - n) <= n * 0.03 ? o.t : null; };
+  const keepAnchor = (r, sym, sec, n) => {
     if (r && r.ok && !r.none) ewAnchor[anchorKey(sym, sec)] = r.anchor || null;
-    if (r && r.ok && Array.isArray(r.thrRaw) && !demo) { const o = prevThr(sym, sec); if (!o || o.some((x, g) => x !== r.thrRaw[g])) store.set(thrKey(sym, sec), r.thrRaw); }
+    if (r && r.ok && Array.isArray(r.thrRaw) && !demo) { const o = prevThr(sym, sec, n); if (!o || o.some((x, g) => x !== r.thrRaw[g])) store.set(thrKey(sym, sec), { t: r.thrRaw, n }); }
     return r;
   };
+  // Eine Zählung für Chart und Elliott-Fenster (ab 1.61): gleiche Kerzen, gleiche Einstellungen
+  const countWaves = (bars, sym, sec) => keepAnchor(attachCtx(WV.analyze(bars, { scale: scaleOf(), tfSec: sec, deferHarmonize: true, prev: ewAnchor[anchorKey(sym, sec)], prevThr: prevThr(sym, sec, bars.length) }), sym), sym, sec, bars.length);
+  // Feste Datenbasis der Zählung: Beim Zurückscrollen nachgeladene Kerzen ändern sie nicht
+  const waveBars = () => { const d = chart.data; let i = 0; while (i < d.length && d[i].t < wvT0) i++; return d.slice(Math.max(i, d.length - HIST_BARS)); };
   // Historie für die Wellenanalyse (ab 1.56): Binance liefert höchstens 1000 Kerzen pro Abfrage. Ältere Kerzen werden
   // bis HIST_BARS nachgeladen, damit die Analyse nicht nur auf den letzten 1000 Kerzen beruht.
   const HIST_BARS = 3000;
@@ -1070,6 +1089,7 @@
       if (!add.length) break;
       out = add.concat(out);
     }
+    out = out.slice(-HIST_BARS);
     if (bars.src) out.src = bars.src;
     return out;
   }
@@ -1077,19 +1097,30 @@
 
   /* ---------- Übergeordnete Zählung: Wochenkerzen der gesamten Historie (je Markt, 6 h zwischengespeichert) ---------- */
   const ctxStore = {};
+  // Neu laden nach 6 h oder (ab 1.62) sobald die letzte Wochenkerze abgelaufen ist – sonst fehlte nach dem Wochenwechsel bis zu 6 h
+  // lang die neue Woche. Nach einem Abruf frühestens 10 min später erneut (falls die Börse die neue Kerze noch nicht liefert).
+  const ctxOld = c => {
+    if (c.retry) return Date.now() >= c.retry;                 // letzter Abruf fehlgeschlagen: nach 30 min erneut
+    const age = Date.now() - c.t, b = c.bars && c.bars[c.bars.length - 1];
+    return age >= 6 * 3600e3 || (!!b && age >= 600e3 && Date.now() / 1000 >= b.t + 7 * 86400);
+  };
   async function loadCtx(sym) {
     const c = ctxStore[sym];
-    if (c && (c.busy || Date.now() - c.t < 6 * 3600e3)) return c.bars || null;
-    ctxStore[sym] = Object.assign(c || {}, { busy: true });
-    try {
-      const bars = await Provider.klines(sym, '1w');
-      ctxStore[sym] = { t: Date.now(), bars, memo: {} };
-      return bars;
-    } catch (e) { ctxStore[sym] = { t: Date.now() - 5.5 * 3600e3, bars: c && c.bars, memo: {} }; return null; }   // nach 30 min erneut versuchen
+    if (c && c.busy) return c.busy;                          // läuft bereits: auf denselben Abruf warten (ab 1.61, vorher sofort „keine“)
+    if (c && !ctxOld(c)) return c.bars || null;
+    const run = (async () => {
+      try {
+        const bars = await Provider.klines(sym, '1w');
+        ctxStore[sym] = { t: Date.now(), bars, memo: {} };
+        return bars;
+      } catch (e) { ctxStore[sym] = { t: Date.now(), retry: Date.now() + 1800e3, bars: c && c.bars, memo: {} }; return null; }
+    })();
+    ctxStore[sym] = Object.assign({ memo: {} }, c, { busy: run });
+    return run;
   }
   function ctxFor(sym, last) {
     const c = ctxStore[sym]; if (!c || !c.bars || !WV.context) return null;
-    const k = String(Math.round(last * 1e6));
+    const k = String(last);                                    // ab 1.62 genauer Kurs; vorher auf 0,000001 gerundet – bei Kursen wie 0,0000166 blieb die Zählung stehen
     if (!(k in c.memo)) {
       let dn = null, up = null;
       try { dn = WV.context(c.bars, last); } catch (e) { dn = null; }
@@ -1130,7 +1161,7 @@
     } else if (r.ctx) r.ctxLead = 'dn'; else if (r.ctxUp) r.ctxLead = 'up';
     capToCtx(r);
     if ((r.ctx || r.ctxUp) && WV.contextText && !r._ctxTxt) {
-      const dec = r.lastPrice >= 100 ? 2 : r.lastPrice >= 1 ? 3 : 5, F = v => fmt(v, dec);
+      const dec = (WV.priceDec || (v => v >= 100 ? 2 : v >= 1 ? 3 : 5))(r.lastPrice), F = v => fmt(v, dec);
       const altTxt = (a, nm) => nm + ': ' + a.state + (EN ? ' (pivots ' : ' (Wendepunkte ') + a.pts.map(q => q.label + ' ' + F(q.p)).join(' · ') + ')' + (a.zone ? (EN ? ', target zone ' : ', Zielzone ') + WV.zoneText(a.zone, F) : '') + '.';
       if (r.ctx) {
         r.text = (r.text || []).concat(WV.contextText(r.ctx, F));
@@ -1158,7 +1189,7 @@
       const cz = x.zone, lim = cz.lo * 0.97, last = r.lastPrice;
       if (!(p.zone.lo < lim) || !(last > cz.hi)) return;
       r._ctxCap = true;
-      const dec = last >= 100 ? 2 : last >= 1 ? 3 : 5, F = v => fmt(v, dec);
+      const dec = (WV.priceDec || (v => v >= 100 ? 2 : v >= 1 ? 3 : 5))(last), F = v => fmt(v, dec);
       const drop = p.zone.levels.filter(l => l.p < lim), keep = p.zone.levels.filter(l => l.p >= lim);
       const useCtx = !keep.length;
       const zone = useCtx
@@ -1181,15 +1212,29 @@
   }
 
   function setEwBtn() { $('#ew-btn').classList.toggle('on', ew.on); }
+  let ctxWait = 0;
+  const viewOf = () => chart.bw + '|' + chart.rightOff;
+  $('#wv-wait').textContent = EN ? 'Counting waves …' : 'Wellen werden gezählt …';
+  function waveHint(on) { $('#wv-wait').classList.toggle('hidden', !on); }
   function refreshWaves() {
     setEwBtn();
     chart.setWaves(null);
-    if (!ew.on || demo || chart.data.length < 80) { chart.setWaves2(null); return null; }
-    const r = keepAnchor(attachCtx(WV.analyze(chart.data, { scale: scaleOf(), tfSec: tfSec(), deferHarmonize: true, prev: ewAnchor[anchorKey(state.symbol, tfSec())], prevThr: prevThr(state.symbol, tfSec()) }), state.symbol), state.symbol, tfSec());
+    if (!ew.on || demo || chart.data.length < 80) { waveHint(false); chart.setWaves2(null); return null; }
+    // Erst zählen, wenn Historie und Wochenkerzen da sind (ab 1.61) – sonst entstünde eine vorläufige, abweichende Zählung
+    const sym = state.symbol, id = reqId, cs = ctxStore[sym], needCtx = !cs || (cs.busy && !cs.bars);
+    if (needCtx && ctxWait !== id) {
+      ctxWait = id;
+      loadCtx(sym).then(() => { ctxWait = 0; if (wvReady && id === reqId) refreshWaves(); });
+    }
+    if (!wvReady || needCtx) { waveHint(true); chart.setWaves2(null); return null; }
+    waveHint(false);
+    // Bei lange geöffnetem Chart die Wochenkerzen im Hintergrund auffrischen (ab 1.62; vorher blieben sie bis zum Marktwechsel oder
+    // Öffnen des Elliott-Fensters auf dem alten Stand). Gezählt wird solange mit den vorhandenen, der Kurs selbst ist aktuell.
+    if (cs && !cs.busy && ctxOld(cs)) loadCtx(sym);
+    const r = countWaves(waveBars(), sym, tfSec());
     chart.setWaves2(r, ewOpts());
-    // Wochenkerzen nur nachladen, wenn noch keine vorliegen. Vorher: Lieferte die 1W-Zählung kein Ergebnis (z. B. kein
-    // übergeordneter Abwärtsimpuls), startete jede Analyse sofort die nächste – Endlosschleife, die App fror ein.
-    if (r && r.ok && !r.ctx && !r.ctxUp) { const sym = state.symbol, had = ctxStore[sym] && (ctxStore[sym].bars || ctxStore[sym].busy); if (!had) loadCtx(sym).then(b => { if (b && ew.on && state.symbol === sym) refreshWaves(); }); }
+    // Ansicht einpassen, wenn der Nutzer sie seit dem Laden nicht selbst verändert hat
+    if (wvFit !== null) { if (chart.wv && wvFit === viewOf()) chart.fitWaves2(); wvFit = null; if (pat.on && !chart.wv) focusBestPattern(); }
     return r;
   }
   function tickWaves() {
@@ -1200,14 +1245,18 @@
     const c = ewCache[key];
     if (c && Date.now() - c.t < 60000) return c.r;
     let bars;
-    if (h.tf === state.tf && !demo && chart.data.length >= 80) bars = chart.data;
-    else {
+    if (h.tf === state.tf && !demo && chart.data.length >= 80) {
+      const id = reqId;
+      while (!wvReady && id === reqId) await new Promise(r => setTimeout(r, 200));   // dieselben Kerzen wie im Chart
+      if (id !== reqId) return { error: true };
+      bars = waveBars();
+    } else {
       try { bars = await Provider.klines(state.symbol, h.tf); } catch (e) { return { error: true }; }
       bars = await withHistory(state.symbol, h.tf, bars, bars.src);
     }
     const sec = TFS.find(t => t.id === h.tf).sec;
     await loadCtx(state.symbol);
-    const r = keepAnchor(attachCtx(WV.analyze(bars, { scale: scaleOf(), tfSec: sec, deferHarmonize: true, prev: ewAnchor[anchorKey(state.symbol, sec)], prevThr: prevThr(state.symbol, sec) }), state.symbol), state.symbol, sec);
+    const r = countWaves(bars, state.symbol, sec);
     r._bars = bars;
     ewCache[key] = { t: Date.now(), r };
     return r;
@@ -1595,7 +1644,7 @@
       if (v === ew.mult) { renderSens(); return; }
       ew.mult = v; store.set('ewmult', v);
       res = {}; renderSens(); render(); run();
-      if (ew.on) { refreshWaves(); if (chart.wv) chart.fitWaves2(); }
+      if (ew.on) { wvFit = viewOf(); refreshWaves(); }
     };
     const readM = () => parseFloat(String(multIn.value).trim().replace(',', '.'));
     const curM = () => { const x = readM(); return x > 0 ? x : (ew.mult === 'auto' ? (res[ewSel] && res[ewSel].mult) || 3 : ew.mult); };
@@ -1631,9 +1680,9 @@
       closeSheet();
       if (state.tf !== h.tf) { state.tf = h.tf; store.set('tf', h.tf); markTf(); load(); }
       else {
+        wvFit = viewOf();
         const r = refreshWaves();
-        if (chart.wv) chart.fitWaves2();
-        else if (r) toast((EN ? 'No clean count detectable' : 'Keine saubere Zählung erkennbar'));
+        if (r && !chart.wv) toast((EN ? 'No clean count detectable' : 'Keine saubere Zählung erkennbar'));
       }
     });
     const ai = async kind => {
@@ -1855,7 +1904,7 @@
   setPatBtn();
 
   /* Info */
-  const APP_VERSION = '1.60';   // mit versionName in app/build.gradle.kts synchron halten
+  const APP_VERSION = '1.62';   // mit versionName in app/build.gradle.kts synchron halten
 
   /* ---------- Sicherung als Datei (ab 1.36) ----------
      Alles, was die App unter „tradsee.*“ im lokalen Speicher hält: Favoriten, Zeichnungen je Markt (Trendlinien, Linien,

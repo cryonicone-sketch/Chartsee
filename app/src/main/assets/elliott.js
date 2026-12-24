@@ -21,12 +21,17 @@
     return out;
   }
 
-  function zigzag(b, mult) {
-    const A = atr(b, 14), piv = [];
+  /* A (ab 1.62): schon berechnete ATR-Reihe derselben Kerzen. Die Kalibrierung ruft das Zickzack rund 65-mal auf und rechnete
+     den ATR vorher jedes Mal neu (etwa ein Viertel der Rechenzeit einer Analyse). */
+  function zigzag(b, mult, A) {
+    if (!A || A.length !== b.length) A = atr(b, 14);
+    const piv = [];
     let dir = 0, hi = { i: 0, p: b[0].h }, lo = { i: 0, p: b[0].l };
     const push = (o, type, prov) => piv.push({ i: o.i, t: b[o.i].t, p: o.p, type, prov: !!prov });
     for (let i = 1; i < b.length; i++) {
-      const thr = mult * A[i];
+      // Schwelle nie 0 (ab 1.62): Stehen die Kurse still (ATR 0, z. B. am Handelsstart ohne Umsatz), erzeugte vorher jede
+      // Kerze einen Wendepunkt – die Kalibrierung lief dann bis zum Höchstwert und es kam keine Zählung zustande.
+      const thr = Math.max(mult * A[i], b[i].c * 1e-6);
       if (dir >= 0 && b[i].h > hi.p) hi = { i, p: b[i].h };
       if (dir <= 0 && b[i].l < lo.p) lo = { i, p: b[i].l };
       if (dir === 0) {
