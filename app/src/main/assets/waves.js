@@ -8,6 +8,15 @@
   const tri = (x, lo, i1, i2, hi) => (x <= lo || x >= hi) ? 0 : x < i1 ? (x - lo) / (i1 - lo) : x <= i2 ? 1 : (hi - x) / (hi - i2);
   const near = (x, t, tol) => Math.max(0, 1 - Math.abs(x - t) / tol);
 
+  /* Zahl mit d Nachkommastellen als Text, ohne Exponentenschreibweise (vorher z. B. „8,5e-7“ bei sehr kleinen Kursen) */
+  const fx = (v, d) => {
+    const x = Math.round(v * Math.pow(10, d)) / Math.pow(10, d);
+    return (Math.abs(x) >= 1e-6 || !x ? x.toString() : x.toFixed(Math.min(20, d)).replace(/0+$/, '')).replace('.', EN ? '.' : ',');
+  };
+  /* Nachkommastellen für Kurse in Texten: ab 100 zwei, ab 1 drei, darunter fünf; unter 0,01 so viele, dass vier gültige Ziffern
+     bleiben (ab 1.62). Vorher standen bei einem Kurs von 0,0000085 alle Ziele und Marken gleich als „0,00001“ im Text. */
+  const priceDec = v => v >= 100 ? 2 : v >= 1 ? 3 : v >= 0.01 || !(v > 0) ? 5 : Math.min(16, 3 - Math.floor(Math.log10(v)));
+
   /* Grade: 0 fein … 3 grob. Basis-Schwellen in ATR, werden mit "scale" skaliert */
   const BASE = [2, 4, 7, 12];
   const COL = ['#9aa7c0', '#f472b6', '#ffd23f', '#4cc9f0'];
@@ -49,9 +58,10 @@
     return { floor: 1.4, dens: 0.8 };
   }
   const QSTEP = Math.log(1.06);                          // Quantisierung: verhindert Flackern der Zählung bei jeder neuen Kerze
-  function calibrate(bars, tfSec, prev) {
+  function calibrate(bars, tfSec, prev, A) {
+    A = A || EW.atr(bars, 14);
     const n = bars.length, N = Math.min(n, WINDOW), i0 = n - N, pf = profile(tfSec);
-    const cnt = m => { const z = EW.zigzag(bars, m); let c = 0; for (const p of z) if (p.i >= i0) c++; return c; };
+    const cnt = m => { const z = EW.zigzag(bars, m, A); let c = 0; for (const p of z) if (p.i >= i0) c++; return c; };
     const thr = [];
     for (let g = 0; g < 4; g++) {
       const target = Math.max(MIN_PIV[g], N / (BPP[g] * pf.dens));
@@ -65,7 +75,8 @@
       // Hysterese (ab 1.56): Weicht der neue Wert nur um eine Rasterstufe (6 %) vom zuletzt verwendeten ab, bleibt der alte.
       // Vorher konnte jede neue Kerze (Fenster rückt weiter) die Schwelle um eine Stufe verschieben – eine knappe
       // Gegenbewegung verschwand dann rückwirkend, z. B. SOL 1T: (i)/(ii) des Rückgangs am 15.11. gezählt, am 20.11. weg.
-      if (prev && prev[g] > 0 && Math.abs(Math.log(m / prev[g])) < 1.5 * QSTEP) m = prev[g];
+      // Ab 1.62 zwei Stufen (rund 12 %) statt einer: Im Rückblick (BTC, ETH, SOL) wechselt die Zählung dadurch seltener.
+      if (prev && prev[g] > 0 && Math.abs(Math.log(m / prev[g])) < 2.5 * QSTEP) m = prev[g];
       if (g) m = Math.max(m, thr[g - 1] * RATIO);
       thr.push(m);
     }
@@ -93,12 +104,12 @@
 
   /* ---------- verschachtelte Pivots ---------- */
   function nest(bars, scale, tfSec, fixed, prev) {
-    const Ls = [];
-    const thr = fixed || (bars.length >= 30 ? calibrate(bars, tfSec, prev) : BASE.slice());
+    const Ls = [], A = EW.atr(bars, 14);
+    const thr = fixed || (bars.length >= 30 ? calibrate(bars, tfSec, prev, A) : BASE.slice());
     Ls.raw = thr.slice();                               // unskalierte Schwellen – die App merkt sie sich je Markt/Zeitrahmen
     Ls.thr = thr.map(x => x * scale);
     for (let g = 3; g >= 0; g--) {
-      let L = oneBar(EW.zigzag(bars, Ls.thr[g]));
+      let L = oneBar(EW.zigzag(bars, Ls.thr[g], A));
       if (g < 3) {
         const P = Ls[0];                              // nächstgröberer Grad
         const mp = new Map(P.map(p => [p.i, p]));
@@ -126,7 +137,12 @@
   }
 
   /* ---------- Regelprüfung ---------- */
+  /* Messart der Proportionen (ab 1.62): Bei großer Spanne (mehr als Verdopplung) werden Wellenlängen logarithmisch (prozentual)
+     verglichen, sonst linear – dieselbe Regel wie bei Kurszielen, Rückläufen und den angezeigten Proportionen. Vorher prüfte die
+     Zählung immer linear: ETH 1W 2021/22 4867 → 2176 → 3573 → 897 galt als Welle 3 = 0,99 × Welle 1, angezeigt wurde 1,72 ×. */
+  function logP(P) { let a = Infinity, b = 0; for (const p of P) { if (p < a) a = p; if (p > b) b = p; } return a > 0 && b / a > 2 ? P.map(Math.log) : P; }
   function evalImp(P, d) {                              // P: 6 Preise 0..5 (oder weniger)
+    P = logP(P);
     const k = P.length, mv = (a, b) => d * (b - a);
     const W1 = mv(P[0], P[1]); if (W1 <= 0) return null;
     const s = [], r2 = mv(P[2], P[1]) / W1;
@@ -154,6 +170,14 @@
     if (k >= 6) {
       const W5 = mv(P[4], P[5]); if (W5 <= 0) return null;
       if (W3 < W1 && W3 < W5) return null;
+      // Abgeschnittene Welle 5 (endet vor dem Ende von Welle 3, ab 1.62): Sie muss Welle 4 zu mindestens 61,8 % zurücklaufen und
+      // wird abgewertet, weil sie selten ist. Vorher gab es keine Grenze: Schon ein Zucken von wenigen Prozent galt als Welle 5.
+      // Die 61,8 % sind eine Plausibilitätsgrenze, keine Elliott-Regel.
+      if (mv(P[3], P[5]) < 0) {
+        const t = W5 / mv(P[4], P[3]);
+        if (t < 0.618) return null;
+        pen *= t < 0.786 ? 0.6 : 0.8;
+      }
       // Welle 5 mehr als 4,25 × Welle 1 und zugleich länger als Welle 3: sehr seltene Extension, deutlich abwerten
       if (W5 / W1 > 4.25 && W5 > W3) pen *= 0.6;
       s.push(Math.max(near(W5 / W1, 0.618, 0.35), near(W5 / W1, 1, 0.4), near(W5 / W1, 1.618, 0.6), near(W5 / W3, 0.618, 0.3), near(W5 / W3, 1.618, 0.5) * 0.8));
@@ -168,9 +192,12 @@
                     Running Flat: B > 100 %, C endet NICHT jenseits des Endes von A
      Richtlinien (Score): Zickzack B 50–79 % (ABC.zzB – gilt seit 1.49 auch für die Abwärtstrend-Analyse in waves3.js), C ≈ 0,618 / 1 / 1,618 × A, C fast immer jenseits von A (sonst abgewertet);
                     Expanded Flat B 123,6–138,2 %, C ≈ 1,618 (seltener 2,618) × A; Running Flat selten (× 0,8).
+     Running Flat ab 1.61 nur bis B = 138,2 % (ABC.runMax): Läuft B weiter und erreicht C das Ende von A trotzdem nicht, ist
+     „B“ der eigentliche Trend und keine Korrektur. Vorher zählte z. B. KAS 1T den Rückgang 0,0502 → 0,0196 als Welle b (167 % von a).
      ABC.bMax ist keine Elliott-Regel, sondern eine Plausibilitätsgrenze für B. */
-  const ABC = { zzB: [0.2, 0.5, 0.79, 1], zzTrunc: 0.5, flatMin: 0.9, regMax: 1.05, expB: [1.0, 1.236, 1.382, 2.0], bMax: 2.0, runW: 0.8 };
+  const ABC = { zzB: [0.2, 0.5, 0.79, 1], zzTrunc: 0.5, flatMin: 0.9, regMax: 1.05, expB: [1.0, 1.236, 1.382, 2.0], bMax: 2.0, runMax: 1.382, runW: 0.8 };
   function abcType(P, d) {                              // P: 0,A,B(,C) → { score, type } oder null
+    P = logP(P);
     const k = P.length, A = d * (P[1] - P[0]); if (A <= 0) return null;
     const B = d * (P[1] - P[2]); if (B <= 0) return null;
     const b = B / A; if (b > ABC.bMax) return null;
@@ -189,7 +216,7 @@
       else if (pastA) {
         if (b <= ABC.regMax) cand.push({ score: avg([sb, Math.max(near(c, 1, 0.25), near(c, 1.236, 0.25))]), type: 'Flat' });
         else cand.push({ score: avg([sb, Math.max(near(c, 1.618, 0.5), near(c, 2.618, 0.6) * 0.8, near(c, 1.236, 0.25))]), type: 'Expanded Flat' });
-      } else if (b > 1) cand.push({ score: avg([sb, Math.max(near(c, 0.618, 0.3), near(c, 1, 0.3))]) * ABC.runW, type: 'Running Flat' });
+      } else if (b > 1 && b <= ABC.runMax) cand.push({ score: avg([sb, Math.max(near(c, 0.618, 0.3), near(c, 1, 0.3))]) * ABC.runW, type: 'Running Flat' });
     }
     if (!cand.length) return null;
     return cand.reduce((x, y) => y.score > x.score ? y : x);
@@ -206,12 +233,14 @@
   }
   function evalTri(P, d) {                              // 6 Pivots 0,a,b,c,d,e – konvergierend
     if (P.length < 6) return null;
+    P = logP(P);
     const leg = []; for (let i = 1; i < 6; i++) leg.push(Math.abs(P[i] - P[i - 1]));
     let sc = 0;
     for (let i = 1; i < 5; i++) { const r = leg[i] / leg[i - 1]; if (r > 1.02 || r < 0.4) return null; sc += tri(r, 0.3, 0.6, 0.85, 1.02); }
     return sc / 4;
   }
   function evalWxy(P, d) {                              // 0,W,X,Y – X darf W > 100 % korrigieren
+    P = logP(P);
     const W = d * (P[1] - P[0]); if (W <= 0) return null;
     const X = d * (P[1] - P[2]); if (X <= 0 || X / W > 1.8) return null;
     const Y = d * (P[3] - P[2]); if (Y <= 0) return null;
@@ -226,6 +255,7 @@
      Score: Rückläufe der Wellen 2 und 4 (Richtlinie 66–88,6 %), Faktor 0,75. */
   function evalDiag(P, d) {
     if (P.length < 6) return null;
+    P = logP(P);
     const m = (a, b) => d * (b - a);
     const w = [m(P[0], P[1]), m(P[2], P[1]), m(P[2], P[3]), m(P[4], P[3]), m(P[4], P[5])];
     if (w.some(x => !(x > 0))) return null;
@@ -296,6 +326,16 @@
     return x;
   }
 
+  /* Hat der Kurs den Wendepunkt e danach überschritten (Hoch: höheres Hoch, Tief: tieferes Tief)? Dann ist er kein Wellenende
+     mehr, auch wenn die Umkehr noch unter der Zickzack-Schwelle liegt (ab 1.62). Vorher blieb z. B. bei ETH 1T im Nov. 2017
+     „(a)-(b)-(c) fertig bei 412,93“ stehen, obwohl der Kurs schon bei 482 war – jenseits der eigenen Ungültigkeitsmarke. */
+  function passed(L, e, bars) {
+    if (!bars) return false;
+    const p = L[e], up = p.type === 'H';
+    for (let i = p.i + 1; i < bars.length; i++) if (up ? bars[i].h > p.p : bars[i].l < p.p) return true;
+    return false;
+  }
+
   /* Zählung je Grad: bestes Ende + rückwärts verkettete Vorgänger (Historie) */
   function countDegree(L, g, ref, bars) {
     const m = L.length, out = { g, items: [], ok: false };
@@ -306,6 +346,7 @@
       for (const h of hypsEnding(L, e)) {
         // Zählungen, deren Regel der Kurs danach schon gebrochen hat (z. B. Welle 4 im Bereich von Welle 1), sind ungültig
         if (brokenBy(L, h, extremeAfter(L, e, h.d, bars))) continue;
+        if (e < m - 1 && passed(L, e, bars)) continue;
         const sig = clamp((Math.max(...L.slice(h.s, h.e + 1).map(x => x.p)) - Math.min(...L.slice(h.s, h.e + 1).map(x => x.p))) / range / 0.5, 0.4, 1);
         let sc = h.score * sig * (e === m - 1 ? 1 : 0.92);
         // Start auf der ersten Kerze der Daten: ob dort wirklich ein Wendepunkt liegt, ist unbekannt (Daten davor fehlen)
@@ -330,5 +371,5 @@
     return out;
   }
 
-  root.TradseeWaves = { _nest: nest, _oneBar: oneBar, calibrate, profile, _count: countDegree, _hypsEnding: hypsEnding, invLevel, brokenBy, extremeAfter, evalImp, evalAbc, abcType, abcTime, ABC, evalWxy, evalTri, evalDiag, BASE, COL, DEG_NAME, degNames, lab, wrap, tri, near, clamp, avg };
+  root.TradseeWaves = { fx, priceDec, _nest: nest, _oneBar: oneBar, calibrate, profile, _count: countDegree, _hypsEnding: hypsEnding, invLevel, brokenBy, extremeAfter, logP, evalImp, evalAbc, abcType, abcTime, ABC, evalWxy, evalTri, evalDiag, BASE, COL, DEG_NAME, degNames, lab, wrap, tri, near, clamp, avg };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -8,6 +8,38 @@
   'use strict';
   root.ChartseeChangelog = [
     {
+      v: '1.62', date: '24.12.2026', items: [
+        ['info', 'Elliott: Die Zählung wird anders ausgewählt. Die App zählt alle möglichen Startpunkte vollständig durch und nimmt die beste Lesart, statt der ersten passenden. Im Test mit Tageskerzen wechselt die Zählung dadurch seltener. Einzelne Zählungen können nach dem Update anders aussehen als vorher.',
+          'Elliott: the count is selected differently. The app fully counts every possible starting point and takes the best reading instead of the first one that fits. In tests on daily candles the count changes less often as a result. Some counts may look different after the update.'],
+        ['info', 'Elliott: Bei großer Kursspanne (mehr als Verdopplung) werden die Wellenverhältnisse logarithmisch geprüft, so wie die Kursziele schon berechnet wurden. Die Ziele liegen dadurch im Tages- und Wochenchart oft weiter entfernt und gelten für einen längeren Zeitraum.',
+          'Elliott: for large price ranges (more than a doubling) wave proportions are checked logarithmically, as price targets already were. Targets on the daily and weekly chart are therefore often further away and apply to a longer period.'],
+        ['info', 'Elliott: Eine gerade erst beendete letzte Welle wird vorläufig mit Fragezeichen beschriftet, z. B. „(v)?“.',
+          'Elliott: a final wave that has only just ended is labelled provisionally with a question mark, e.g. "(v)?".'],
+        ['neu', 'Elliott: Die erweiterte Welle (iv) als (W)-(X)-(Y) wird jetzt auch im Abwärtstrend geprüft. Sie wird nur noch dann zur Primärzählung, wenn sie alle Regeln erfüllt und keine übergeordnete 1W-Zählung führt.',
+          'Elliott: the expanded wave (iv) as (W)-(X)-(Y) is now also checked in downtrends. It only becomes the primary count if it meets all rules and no higher-degree 1W count is leading.'],
+        ['fix', 'Elliott: Zielzonen enthalten keine Marken mehr, die der Kurs schon erreicht hat. Die Ungültigkeitsmarke liegt nicht mehr auf der falschen Seite des Kurses, und der Zielpfad kann nicht mehr unter null laufen.',
+          'Elliott: target zones no longer contain levels the price has already reached. The invalidation level is no longer on the wrong side of the price, and the target path can no longer fall below zero.'],
+        ['fix', 'Elliott: Ein Fehler schaltete in seltenen Fällen die verschachtelte Zählung unbemerkt ab.',
+          'Elliott: in rare cases an error silently switched off the nested count.'],
+        ['fix', 'Elliott: Bei sehr kleinen Kursen (z. B. 0,0000166) zeigten alle Marken denselben gerundeten Preis, und die 1W-Zählung blieb stehen.',
+          'Elliott: for very small prices (e.g. 0.0000166) all levels showed the same rounded price, and the 1W count stopped updating.'],
+        ['fix', 'Elliott: Nach dem Wochenwechsel wird die neue Wochenkerze früher geladen.',
+          'Elliott: after the start of a new week the new weekly candle is loaded sooner.']
+      ]
+    },
+    {
+      v: '1.61', date: '24.12.2026', items: [
+        ['fix', 'Elliott: Die Zählung wechselt nicht mehr wenige Sekunden nach dem Öffnen von selbst. Bisher wurde zuerst mit den jüngsten Kerzen gezählt und nach dem Nachladen älterer Kerzen noch einmal, teils mit anderem Ergebnis. Jetzt lädt die App erst alle Kerzen und zählt dann einmal; solange steht „Wellen werden gezählt …“ im Chart.',
+          'Elliott: the count no longer changes by itself a few seconds after opening. Previously the app first counted on the most recent candles and again after older candles had been loaded, sometimes with a different result. Now it loads all candles first and then counts once; until then the chart shows "Counting waves …".'],
+        ['fix', 'Elliott: Zurückscrollen im Chart verändert die Zählung nicht mehr. Chart und Elliott-Fenster zählen auf denselben Kerzen.',
+          'Elliott: scrolling back in the chart no longer changes the count. Chart and Elliott window count on the same candles.'],
+        ['fix', 'Elliott: Ein großer Rückgang wird nicht mehr als Welle B einer kleinen Korrektur gezählt (Running Flat nur noch bis B = 138,2 % von A).',
+          'Elliott: a large decline is no longer counted as wave B of a small correction (running flat only up to B = 138.2 % of A).'],
+        ['fix', 'Bitget: Tages- und Wochenkerzen beginnen jetzt um 0 Uhr UTC wie bei Binance (vorher 16 Uhr UTC). Hochs, Tiefs und Zählung können sich dadurch einmalig leicht verschieben.',
+          'Bitget: daily and weekly candles now start at 00:00 UTC as on Binance (previously 16:00 UTC). Highs, lows and the count may shift slightly once.']
+      ]
+    },
+    {
       v: '1.60', date: '16.12.2026', items: [
         ['neu', 'Märkte: Neben Binance-Spot enthält die Suche jetzt die Märkte von Binance Futures, Bybit, MEXC, Gate, KuCoin, Bitget, HTX, Kraken, Bitvavo, OKX, Coinbase und Crypto.com – z. B. Kaspa (KAS), das es bei Binance-Spot nicht gibt. Jede Zeile nennt die Börse, gleiche Paare mehrerer Börsen stehen untereinander.',
           'Markets: besides Binance spot, the search now contains the markets of Binance Futures, Bybit, MEXC, Gate, KuCoin, Bitget, HTX, Kraken, Bitvavo, OKX, Coinbase and Crypto.com – e.g. Kaspa (KAS), which is not on Binance spot. Each row names the exchange; the same pair on several exchanges is listed one below the other.'],

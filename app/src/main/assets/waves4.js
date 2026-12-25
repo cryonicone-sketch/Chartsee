@@ -9,7 +9,8 @@
   const W = root.TradseeWaves;
   const { tri, avg, near } = W;
   const ROM = ['', '[i]', '[ii]', '[iii]', '[iv]', '[v]'];
-  const fx = (v, d) => (Math.round(v * Math.pow(10, d)) / Math.pow(10, d)).toString().replace('.', EN ? '.' : ',');
+  const fx = W.fx || ((v, d) => (Math.round(v * Math.pow(10, d)) / Math.pow(10, d)).toString().replace('.', EN ? '.' : ','));
+  const pd = W.priceDec || (v => v >= 100 ? 2 : v >= 1 ? 3 : 5);           // Nachkommastellen passend zum Kurs (ab 1.62 auch unter 0,01)
   const pc = r => fx(r * 100, 1) + '%';
 
   /* Prozent-Zigzag auf Hoch/Tief: Umkehr ab th (z. B. 0,18 = 18 %) */
@@ -142,6 +143,13 @@
         const pts = [h0.i, i1, h2.i, i3, top.i];
         const P = [D.pC(bars, h0.i), D.pT(bars, i1), D.pC(bars, h2.i), D.pT(bars, i3), D.pC(bars, top.i)];
         const r = scoreDown(P, d); if (!r) continue;
+        // Laufende [v] schon länger als [iii], obwohl sie kürzer bleiben muss ([iii] kürzer als [i] bzw. kontrahierende Diagonale):
+        // Die Zählung ist regelwidrig und entfällt (ab 1.62). Vorher blieb sie stehen und nannte weiter ihre eigene, schon
+        // unterschrittene Grenze – z. B. BTC am 29.11.2018: [v] bis 3.596 = 1,58 × [iii].
+        if (r.w3 < r.w1 || r.diag === 'kontrahierend') {
+          const x5 = D.pT(bars, curLo), len = r.lin ? Math.abs(P[4] - x5) : D.wl(P[4], x5);
+          if (D.past(x5, P[4]) && len > (r.lin ? r.lw3 : r.w3)) continue;
+        }
         all.push({ sc: r.score * (th === 0.18 ? 1 : 0.97), r, pts, P, th, curLo });
       }
       // Variante B: [i]-[ii] abgeschlossen, [iii] läuft
@@ -181,7 +189,7 @@
     if (!W._nest || !W._h5 || !list.length) return;
     D = D || dirOf(-1);
     let E;
-    try { E = W._h5.make(bars, W._nest(bars, 1, 7 * 86400)); } catch (e) { return; }
+    try { E = W._h5.make(bars, W._nest(bars, 1, 7 * 86400)); } catch (e) { if (root.console && root.TRADSEE_DEBUG) root.console.error(e); return; }
     for (const x of list) {
       const diag = x.r.kind === 'diag', notes = [];
       let pen = 1;
@@ -189,7 +197,7 @@
         const a = { i: x.pts[j - 1], p: x.P[j - 1], type: (j - 1) % 2 ? D.TT : D.CT }, b = { i: x.pts[j], p: x.P[j], type: j % 2 ? D.TT : D.CT };
         const role = diag ? 'any' : j % 2 ? 'mot' : 'cor';
         let nd = null;
-        try { nd = E.subdivide(a, b, role, 3); } catch (e) { nd = { leaf: true }; }
+        try { nd = E.subdivide(a, b, role, 3); } catch (e) { if (root.console && root.TRADSEE_DEBUG) root.console.error(e); nd = { leaf: true }; }
         if (nd) continue;
         let got = null;
         try { got = E.subdivide(a, b, 'any', 3); } catch (e) { got = null; }
@@ -273,7 +281,7 @@
     if (one) {
       const curC = D.pC(bars, best.curLo), lin = (P[1] - curC) / (P[1] - P[0]), lg = D.wl(P[1], curC) / r.w1;
       ratios = ['[i] = ' + fx((D.dn ? P[0] / P[1] : P[1] / P[0]), 2) + (EN ? '× (' : '-fach (') + (D.dn ? '−' : '+') + fx(Math.abs(P[1] / P[0] - 1) * 100, 1) + ' %)',
-        (EN ? '[ii] so far ' : '[ii] bisher ') + pc(lin) + (EN ? ' of [i] (linear), ' : ' von [i] (linear), ') + pc(lg) + (EN ? ' (log); extreme so far ' : ' (log); Extrem bisher ') + fx(curC, curC >= 100 ? 2 : curC >= 1 ? 3 : 5)];
+        (EN ? '[ii] so far ' : '[ii] bisher ') + pc(lin) + (EN ? ' of [i] (linear), ' : ' von [i] (linear), ') + pc(lg) + (EN ? ' (log); extreme so far ' : ' (log); Extrem bisher ') + fx(curC, pd(curC))];
     } else if (r.lin) {
       const A = Math.abs, l1 = A(P[0] - P[1]), l2 = A(P[2] - P[1]), l3 = A(P[2] - P[3]), l4 = A(P[4] - P[3]);
       ratios = [(EN ? '[ii] = ' : '[ii] = ') + pc(l2 / l1) + (EN ? ' of [i] (linear)' : ' von [i] (linear)'), (EN ? '[iii] = ' : '[iii] = ') + fx(l3 / l1, 2) + (EN ? ' × [i] (linear)' : ' × [i] (linear)'), (EN ? '[iv] = ' : '[iv] = ') + pc(l4 / l3) + (EN ? ' of [iii] (linear), overlaps [i]' : ' von [iii] (linear), überlappt [i]')];
@@ -335,12 +343,21 @@
     }
     return { bars: out, cut };
   }
+  /* Letzte Wochenkerze auf den aktuellen Kurs ziehen (ab 1.62): Die App hält die Wochenkerzen bis zu 6 h vor, der Kurs ist aktuell.
+     Vorher fehlte ein neues Extrem der laufenden Woche in der Zählung (z. B. ein Ziel, das der Kurs schon unterschritten hatte). */
+  function withLast(bars, last) {
+    const n = bars ? bars.length : 0, b = n ? bars[n - 1] : null;
+    if (!b || !(last > 0) || (last <= b.h && last >= b.l)) return bars;
+    return bars.slice(0, -1).concat([Object.assign({}, b, { h: Math.max(b.h, last), l: Math.min(b.l, last), c: last })]);
+  }
   function withFilter(bars, last, d, early) {
+    if (!bars) return null;
+    bars = withLast(bars, last);
     const F = wickFilter(bars);
     const r = contextDir(F.bars, last, d, early);
     if (r && F.cut.length) {
       const dt = t => new Date(t * 1000).toISOString().slice(0, 10).split('-').reverse().join('.');
-      const fp = p => fx(p, p >= 100 ? 2 : p >= 1 ? 4 : 5);
+      const fp = p => fx(p, p >= 1 && p < 100 ? 4 : pd(p));
       r.wicks = F.cut;
       r.wickNotes = F.cut.map(w => (EN ? 'Wick of the week from ' : 'Docht der Woche ab ') + dt(w.t) + ' (' + (w.side === 'L' ? (EN ? 'low ' : 'Tief ') : (EN ? 'high ' : 'Hoch ')) + fp(w.p) + (EN ? ') treated as an outlier, not counted as a pivot; candle body ' : ') als Ausreißer nicht als Wendepunkt gezählt, Kerzenkörper ') + fp(w.to));
       if (r.alt) { r.alt.wicks = r.wicks; r.alt.wickNotes = r.wickNotes; }

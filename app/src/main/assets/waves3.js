@@ -6,7 +6,7 @@
   'use strict';
   const W = root.TradseeWaves;
   const { clamp, avg, tri } = W;
-  const fx = (v, d) => (Math.round(v * Math.pow(10, d)) / Math.pow(10, d)).toString().replace('.', EN ? '.' : ',');
+  const fx = W.fx, priceDec = W.priceDec;
   const pc = r => fx(r * 100, 1) + '%';
   const DW = [0.88, 0.94, 1, 1.06];                       // Vorrang gröberer Grade bei ähnlicher Passung
   /* Fibonacci-Marken zwischen zwei Kursen: linear, bei großer Spanne (mehr als Verdopplung) logarithmisch – wie bei den
@@ -29,6 +29,7 @@
   function scoreAbc(P) {
     const r = W.abcType(P, -1); if (!r) return null;
     if (r.type !== (EN ? 'Zigzag' : 'Zickzack')) return r.score;
+    P = W.logP(P);
     const A = P[0] - P[1], B = P[2] - P[1];
     const s = [tri(B / A, ...W.ABC.zzB)];             // dieselbe B-Regel wie in der verschachtelten Zählung (ab 1.49)
     if (P.length >= 4) { const C = P[2] - P[3]; s.push(tri(C / A, 0.4, 0.618, 1.7, 2.8) * (C > B ? 1 : W.ABC.zzTrunc)); }
@@ -118,6 +119,9 @@
     // zeigte der Pfad z. B. bei SUI das Ende von (ii) bei 61,8 % = 1,045, obwohl (ii) schon 1,2947 erreicht hatte).
     let hiSince = -Infinity, hiSinceI = -1;
     if (lastQ.type === 'L') for (let i = (lastQ.i || 0) + 1; i < nb; i++) if (bars[i].h > hiSince) { hiSince = bars[i].h; hiSinceI = i; }
+    // Laufende Welle B, die den Start von A erreicht oder überschritten hat (Flat, ab 1.62): Das ist erlaubt, solange B höchstens
+    // ABC.bMax × A lang wird. Vorher blieb der Start die Ungültigkeitsmarke, obwohl der Kurs schon dort oder darüber stand.
+    const flatB = kind !== 'imp' && F === 2 && Math.max(hiSince, last) >= P0, capB = flatB ? fibUp(P1, P0, W.ABC.bMax) : P0;
     let bounceEnd = null, bouncePast = false, recPast = false, recRatio = 0, recNext = 0;
     if (complete) {
       endDir = 1;
@@ -135,7 +139,12 @@
         // Ziel ist die nächste Marke jenseits des bisherigen Extrems (wie bei laufenden Gegenwellen 2/4/B)
         const nx = [0.786, 0.886, 1].map(r => ({ r, p: r === 1 ? P0 : rl(r) })).find(x => x.p > hiSince);
         if (nx) { recNext = nx.r; add(nx.p, nx.r === 1 ? (EN ? 'Recovery 100% (start of the structure)' : 'Erholung 100% (Start der Struktur)') : (EN ? 'Recovery ' : 'Erholung ') + pc(nx.r), 1); }
-      } else [0.382, 0.5, 0.618].forEach(r => add(rl(r), (EN ? 'Recovery ' : 'Erholung ') + pc(r), r === 0.618 ? 1.3 : 1));
+      } else {
+        // Schon erreichte Marken entfallen (ab 1.62): nur Marken jenseits des bisherigen Extrems der Erholung, 61,8 % bleibt hier
+        // immer übrig. Vorher blieb es bei 38,2–61,8 % – z. B. BTC 1W am 17.05.2021: Kurs 34.834 mitten in der Zone 27.234–41.586.
+        const ref = Math.max(last, hiSince);
+        [0.382, 0.5, 0.618].filter(r => rl(r) > ref || r === 0.618).forEach(r => add(rl(r), (EN ? 'Recovery ' : 'Erholung ') + pc(r), r === 0.618 ? 1.3 : 1));
+      }
     } else if (bounceWave(F)) {
       const hi = F === 2 ? P0 : P[2], lo = F === 2 ? P1 : P[3];
       const rs = F === 2 ? [0.5, 0.618, 0.786] : [0.236, 0.382, 0.5];
@@ -143,11 +152,11 @@
       // Projiziertes Ende der Gegenbewegung: 61,8 % (Welle 2) bzw. 38,2 % (Welle 4) – liegt das bisherige Extrem schon darüber,
       // die nächste Fibonacci-Marke jenseits davon (bis 88,6 % bzw. 50 %), sonst die Mitte zwischen Extrem und Ungültigkeitsmarke.
       // Die Ungültigkeitsmarke (Start von Welle 1 bzw. Ende von Welle 1 bei Welle 4) wird nie erreicht.
-      const lim = F === 2 || kind !== 'imp' ? P0 : P1;
+      const lim = F === 2 || kind !== 'imp' ? capB : P1;
       bounceEnd = Math.max(bounceLv[1].p, done ? last : lastQ.p);
       if (hiSince > bounceEnd) {
         bouncePast = true;
-        const more = (F === 2 ? [0.618, 0.786, 0.886] : [0.382, 0.5]).map(r => fibUp(lo, hi, r)).filter(p => p > hiSince && p < lim);
+        const more = (flatB ? [1.236, 1.382] : F === 2 ? [0.618, 0.786, 0.886] : [0.382, 0.5]).map(r => fibUp(lo, hi, r)).filter(p => p > hiSince && p < lim);
         const mid = LG ? Math.sqrt(hiSince * lim) : (hiSince + lim) / 2;
         bounceEnd = more.length ? more[0] : Math.max(hiSince, Math.min(mid, lim - 0.25 * (lim - hiSince)));
       }
@@ -193,7 +202,9 @@
     let zone;
     if (complete) {                                        // Erholung: ganze Spanne 38,2 – 61,8 % der Abwärtsbewegung als Zone
       const ps = cand.map(x => x.p);
-      zone = { lo: Math.min(...ps), hi: Math.max(...ps), w: cand.length, levels: cand.map(x => ({ p: x.p, label: x.label })) };
+      // Ohne Marke kein Ziel (ab 1.62): Hat die Erholung den Start der Struktur schon überschritten, bleibt keine Marke übrig; vorher
+      // entstand dann eine Zone aus leeren Grenzen (gespiegelt „-0 – 0“, z. B. SOL 1T bei Kurs 66,46).
+      zone = !ps.length ? null : { lo: Math.min(...ps), hi: Math.max(...ps), w: cand.length, levels: cand.map(x => ({ p: x.p, label: x.label })) };
     } else zone = ahead.length ? W.confluence(ahead, tol, last) : null;
     // Vorher: Lag keine Marke mehr in Laufrichtung (Welle hat alle üblichen Ziele schon überschritten), wurde die Zone aus
     // Marken HINTER dem Kurs gebildet – z. B. Ziel 1,42 über dem Kurs 0,85 für eine fallende Welle c, Pfad und Wendepfeil
@@ -219,7 +230,7 @@
       tt += dur(bp - last); path.push({ t: tt, p: bp, label: wl(F) });
       if (tgt && tgt < bp) { tt += dur(bp - tgt); path.push({ t: tt, p: tgt, label: F + 1 <= NW ? wl(F + 1) : '' }); }
       boxes.push({ t0: lastQ.t, t1: Math.max(bars[nb - 1].t, lastQ.t) + 40 * tf, kind: 'retr',
-        levels: bounceLv.map(x => ({ p: x.p, label: pc(x.r) + ' (' + fx(x.p, x.p >= 100 ? 2 : x.p >= 1 ? 3 : 5) + ')' })) });
+        levels: bounceLv.map(x => ({ p: x.p, label: pc(x.r) + ' (' + fx(x.p, priceDec(x.p)) + ')' })) });
     } else if (endDir < 0) {
       if (tgt) { tt += dur(last - tgt); path.push({ t: tt, p: tgt, label: F >= 2 && F <= NW ? wl(F) : '' }); }
     } else if (tgt) {
@@ -255,6 +266,10 @@
     // ist der Start von Welle 3 (Welle 4 < 100 % von Welle 3)
     else if (kind === 'imp' && F >= 4 && R.diag && P.length >= 3) invalid = { p: P[2], text: (EN ? 'Above start of wave ' : 'Über Start von Welle ') + wl(3) + (EN ? ' (diagonal: wave ' : ' (Diagonale: Welle ') + wl(4) + (EN ? ' shorter than ' : ' kürzer als ') + wl(3) + ')' };
     else if (kind === 'imp' && F >= 4) invalid = { p: P1, text: (EN ? 'Rise into the range of wave ' : 'Anstieg in den Bereich von Welle ') + wl(1) };
+    // Flat bzw. W-X-Y mit B (X) jenseits des Starts (ab 1.62): Die Marke ist dann das Ende von B – der Start wurde schon überschritten,
+    // vorher lag die Ungültigkeit damit auf der falschen Seite des Kurses bzw. mitten in der laufenden Welle C.
+    else if (kind !== 'imp' && k >= 3 && P[2] > P0) invalid = { p: P[2], text: (EN ? 'Above start of wave ' : 'Über Start von Welle ') + wl(3) };
+    else if (flatB) invalid = { p: capB, text: wl(2) + (EN ? ' longer than ' : ' länger als ') + fx(W.ABC.bMax * 100, 0) + (EN ? '% of ' : '% von ') + wl(1) };
     else invalid = { p: P0, text: kind === 'imp' ? (EN ? 'Above start of wave ' : 'Über Start von Welle ') + wl(1) : (EN ? 'New high above the high from which the decline started' : 'Neues Hoch über dem Hoch, von dem der Rückgang ausgeht') };
 
     // Titel, Stand, Ausblick
@@ -317,7 +332,7 @@
       // Gegenlesart: Die Gegenbewegung ist am bisherigen Extrem bereits abgeschlossen, die nächste Abwärtswelle läuft schon.
       alt.kind = 'done2'; alt.dir = -1;
       alt.titleP = hiSince;                                  // Preis im Titel: bei gespiegelten Aufwärtsstrukturen zurückrechnen (waves5)
-      alt.title = (EN ? 'Alternative: wave ' : 'Alternative: Welle ') + wl(F) + (EN ? ' already complete at ' : ' bereits bei ') + fx(hiSince, hiSince >= 100 ? 2 : hiSince >= 1 ? 3 : 5) + (EN ? ', wave ' : ' abgeschlossen, Welle ') + wl(F + 1) + (EN ? ' running' : ' läuft');
+      alt.title = (EN ? 'Alternative: wave ' : 'Alternative: Welle ') + wl(F) + (EN ? ' already complete at ' : ' bereits bei ') + fx(hiSince, priceDec(hiSince)) + (EN ? ', wave ' : ' abgeschlossen, Welle ') + wl(F + 1) + (EN ? ' running' : ' läuft');
       alt.short = wl(F) + (EN ? ' already complete' : ' schon fertig');
       const ps = (F + 1 === 3 ? [1, 1.618] : [0.618, 1]).map(r => dnp(hiSince, P0, P1, r)).filter(p => p > 0 && p < last);
       if (ps.length) {
@@ -330,7 +345,7 @@
     } else if (bounceWave(F) && bounceLv && (() => { let x = last; for (let i = (lastQ.i || 0) + 1; i < nb; i++) x = Math.max(x, bars[i].h); return x >= bounceLv[0].p; })()) {
       // Gegenbewegung hat die Regelzone schon erreicht: „ohne größere Gegenbewegung" wäre überholt.
       // Alternative ist dann die größere Gegenbewegung bis 78,6 % (Welle 2) bzw. 50 % (Welle 4) und weiter bis zur Ungültigkeitsmarke.
-      const lim = F === 2 ? P0 : kind === 'imp' ? P1 : P0, deep = F === 2 ? bounceLv[2].p : bounceLv[2].p;
+      const lim = F === 2 ? capB : kind === 'imp' ? P1 : P0, deep = bounceLv[2].p;
       alt.kind = 'deep'; alt.dir = 1; alt.title = (EN ? 'Alternative: counter-move gets larger (' : 'Alternative: Gegenbewegung wird größer (') + pc(F === 2 ? 0.786 : 0.5) + (EN ? ' up to the invalidation level)' : ' bis zur Ungültigkeitsmarke)');
       alt.short = (EN ? 'Larger counter-move' : 'Größere Gegenbewegung');
       alt.zone = { lo: Math.min(deep, lim), hi: Math.max(deep, lim) };
@@ -361,7 +376,7 @@
       alt.title = (EN ? 'Alternative: counter-move into the typical retracement zone' : 'Alternative: Gegenbewegung bis zur Regelanlaufzone');
       alt.short = (EN ? 'Counter-move first' : 'Gegenbewegung zuerst');
       alt.zone = { lo: Math.min(rz[0].p, rz[2].p), hi: Math.max(rz[0].p, rz[2].p) };
-      alt.boxes.push({ t0, t1: Math.max(bars[nb - 1].t, t0) + 40 * tf, kind: 'retr', levels: rz.map(x => ({ p: x.p, label: pc(x.r) + ' (' + fx(x.p, x.p >= 100 ? 2 : x.p >= 1 ? 3 : 5) + ')' })) });
+      alt.boxes.push({ t0, t1: Math.max(bars[nb - 1].t, t0) + 40 * tf, kind: 'retr', levels: rz.map(x => ({ p: x.p, label: pc(x.r) + ' (' + fx(x.p, priceDec(x.p)) + ')' })) });
       const tb = Math.max(bars[nb - 1].t, t0) + dur(rz[1].p - last);
       alt.path.push({ t: t0, p: lo, label: '' }, { t: tb, p: rz[1].p, label: '' });
       if (tgt && tgt < rz[1].p) alt.path.push({ t: tb + dur(rz[1].p - tgt), p: tgt, label: '' });
@@ -413,7 +428,12 @@
       for (let g = 3; g >= 0; g--) {
         const L = Ls[g], ti = L.findIndex(p => p.i === top.i);
         if (ti < 0 || ti >= L.length - 1 || L[ti].type !== 'H') continue;
-        for (const r of readings(L, ti, g)) { r.ws = r.score * DW[g]; r.ti = ti; all.push(r); }
+        for (const r of readings(L, ti, g)) {
+          // Regel seit dem letzten gezählten Wendepunkt schon gebrochen (ab 1.62, wie in countDegree): keine gültige Zählung
+          const h = { kind: r.kind, s: ti, e: ti + r.k - 1, k: r.k, d: -1 };
+          if (W.brokenBy(L, h, W.extremeAfter(L, h.e, -1, bars))) continue;
+          r.ws = r.score * DW[g]; r.ti = ti; all.push(r);
+        }
       }
       all.sort((a, b) => b.ws - a.ws);
       const R = all[0];
@@ -427,7 +447,7 @@
       }
       const B = build(R, { bars, Ls, atr, last, tfSec: c.tfSec, adv, top });
       const g = R.g, wl = B.wl, kind = R.kind;
-      const dec = last >= 100 ? 2 : last >= 1 ? 3 : 5, f = v => fx(v, dec);
+      const dec = priceDec(last), f = v => fx(v, dec);
 
       // Beschriftung: Aufwärtszählung bis zum Hoch + Rückgang lückenlos auf demselben Grad
       let lab = [], lines = [];

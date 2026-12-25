@@ -162,7 +162,8 @@
     },
     {
       id: 'bitget', name: 'Bitget', short: 'Bitget', nat: (b, q) => b + q,
-      iv: { '1m': '1min', '5m': '5min', '15m': '15min', '1h': '1h', '4h': '4h', '1d': '1day', '1w': '1week' },
+      // „1day“/„1week“ beginnen bei Bitget um 16 Uhr UTC; die „utc“-Varianten um 0 Uhr UTC wie bei Binance (ab 1.61)
+      iv: { '1m': '1min', '5m': '5min', '15m': '15min', '1h': '1h', '4h': '4h', '1d': '1Dutc', '1w': '1Wutc' },
       async markets() {
         const j = await net('https://api.bitget.com/api/v2/spot/public/symbols', 30000);
         return (j.data || []).filter(s => s.status === 'online').map(s => [s.baseCoin, s.quoteCoin, s.symbol]);
